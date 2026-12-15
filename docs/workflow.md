@@ -40,7 +40,8 @@ In a project it is installed as `.dev-workflow/workflow.md` by `dev.py init` and
 - Examples: `feat: load house layout from JSON`, `fix(pub): guard tap state with a mutex`.
 - `!` or a `BREAKING CHANGE:` footer marks an incompatible change.
 - One commit = one logical change. The body explains *why* when it is not obvious.
-- No AI attribution: no `Co-Authored-By:` trailers for AI tools, no "Generated with ..." lines, in commits or Pull Requests.
+- No AI attribution in commits: no `Co-Authored-By:` trailers for AI tools.
+- A Pull Request description written by an AI agent ends with one line naming the tool, e.g. `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
 ## Changelog fragments
 
