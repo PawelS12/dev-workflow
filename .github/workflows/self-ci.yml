@@ -1,0 +1,54 @@
+# CI of dev-workflow itself: dev.py tests, and the reusable workflows run on this repository.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:  # used by self-release.yml before publishing
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.x"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+
+  pr-lint:
+    uses: ./.github/workflows/pr-lint.yml
+    with:
+      dev-workflow-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  cmake-ci:
+    uses: ./.github/workflows/cmake-ci.yml
+    with:
+      working-directory: tests/fixtures/cmake-project
+      submodules: "false"
+
+  build-test:
+    uses: ./.github/workflows/build-test.yml
+    with:
+      os: '["ubuntu-latest", "windows-latest"]'
+      working-directory: tests/fixtures/cmake-project
+      setup-command: cmake --version
+      build-command: cmake -S . -B build && cmake --build build
+      test-command: ctest --test-dir build -C Debug --output-on-failure
