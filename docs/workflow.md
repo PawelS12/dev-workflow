@@ -66,6 +66,19 @@ What changed and why, written for someone reading the changelog.
 
 - `CHANGELOG.md` lives in the repository root and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - It is **generated at release time** by `dev.py release`. Do not edit it by hand on feature branches.
+- Each release section has the version and the release date (ISO 8601), newest first:
+
+  ```markdown
+  ## [1.2.0] - 2026-12-15
+  ### Added
+  - The house layout can be loaded from a JSON file.
+  ```
+
+- `README.md` starts with the version it describes, updated by the release tool like any other version file:
+
+  ```markdown
+  > **Version:** 1.2.0 (2026-12-15) · [Changelog](CHANGELOG.md)
+  ```
 - Versions follow [Semantic Versioning](https://semver.org/): annotated tags `vX.Y.Z`.
   - `fix` bumps PATCH, `feat` bumps MINOR, a breaking change bumps MAJOR (MINOR while in `0.x`).
   - `0.x.y` during heavy changes, `1.0.0` once the project is stable.

@@ -56,8 +56,8 @@ A project using `dev-workflow`:
 - `release [--version X.Y.Z] [--dry-run]`:
   1. require a clean `main` (submodules included) in sync with `origin`,
   2. compute the version from commits since the last tag, or take it from the argument,
-  3. update the version files listed in `.dev-workflow/config.toml`,
-  4. generate the changelog section from the fragments, grouped by type,
+  3. update the version files listed in `.dev-workflow/config.toml` (including the version line in `README.md`, with the release date),
+  4. generate the changelog section `## [X.Y.Z] - YYYY-MM-DD` from the fragments, grouped by type,
   5. remove consumed fragments, commit `chore(release): vX.Y.Z`, create an annotated tag,
   6. **never push**: print `git push --follow-tags` for the user to run.
 
@@ -82,7 +82,7 @@ Each stage is one branch and one Pull Request.
 | 3 | `feat/release-command` | `dev.py release`: config, version files, fragments, `--dry-run`, tests | |
 | 4 | `feat/check-command` | `dev.py check`, `commit-msg` hook | |
 | 5 | `ci/reusable-workflows` | `build-test`, `cmake-ci`, `pr-lint`, `release`, `self-ci` | |
-| 6 | `feat/init-command` | `templates/`, `dev.py init`, `dev.py sync` | **v1.0.0**, released with its own tooling |
+| 6 | `feat/init-command` | `templates/`, `dev.py init`, `dev.py sync`; version line in this `README.md` replaces the status note | **v1.0.0**, released with its own tooling |
 | 7 | pilot in `smart-home-simulator` | `master` -> `main`, baseline tag `v0.1.0`, `dev.py init`, CI, then refactoring PRs | `v0.2.0` ... `v1.0.0` |
 | later | `feat/python-preset`, ... | presets and `init` detection for other languages | MINOR |
 

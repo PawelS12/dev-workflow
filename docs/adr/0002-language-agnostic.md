@@ -20,6 +20,15 @@ The first projects are C++ with CMake, but projects in other languages (Python, 
   pattern = 'project\(\s*\w+\s+VERSION\s+(\d+\.\d+\.\d+)'
   ```
 
+  An optional `date_pattern` updates a release date next to the version, e.g. in the version line of `README.md`:
+
+  ```toml
+  [[version_file]]
+  path = "README.md"
+  pattern = '\*\*Version:\*\* (\d+\.\d+\.\d+)'
+  date_pattern = '\*\*Version:\*\* \d+\.\d+\.\d+ \((\d{4}-\d{2}-\d{2})\)'
+  ```
+
   A project without a version in its files has no such entry; the tag is then the only source of the version.
 - `dev.py init` detects the project type (`CMakeLists.txt`, `pyproject.toml`, `package.json`, ...) and writes a matching `config.toml`.
 - CI has two layers:
