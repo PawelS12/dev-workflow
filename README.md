@@ -1,8 +1,20 @@
 # dev-workflow
 
-Shared tooling and conventions for my projects: branch and commit rules, changelog generation, versioned releases, reusable GitHub Actions workflows and instructions for AI coding agents.
+[![CI](https://github.com/PawelS12/dev-workflow/actions/workflows/self-ci.yml/badge.svg?branch=main)](https://github.com/PawelS12/dev-workflow/actions/workflows/self-ci.yml)
+[![version](https://img.shields.io/badge/version-0.2.0-blue)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/github/license/PawelS12/dev-workflow)](LICENSE)
 
 > **Status:** work in progress. See the [roadmap](docs/roadmap.md).
+
+Shared tooling and conventions for my projects: branch and commit rules, changelog generation, versioned releases, reusable GitHub Actions workflows and instructions for AI coding agents.
+
+```mermaid
+flowchart LR
+    branch["branch +<br/>fragment"] --> pr["Pull Request<br/>+ CI"] --> main["merge<br/>to main"]
+    main --> release["dev.py release<br/>release PR"] --> tag["dev.py tag"] --> gh["GitHub Release"]
+```
+
+How it all fits together: [docs/architecture.md](docs/architecture.md).
 
 ## Why
 
@@ -54,6 +66,7 @@ python ../dev-workflow/tools/dev.py sync               # after updating dev-work
 |---|---|
 | [docs/workflow.md](docs/workflow.md) | Branches, commit messages, changelog fragments, versioning, rules for AI agents |
 | [docs/ci.md](docs/ci.md) | Shared CI workflows: how to call them, inputs, required checks |
+| [docs/architecture.md](docs/architecture.md) | Diagrams: how a project uses dev-workflow, history of main, releases |
 | [docs/roadmap.md](docs/roadmap.md) | Planned architecture and implementation stages |
 | [docs/adr/](docs/adr/) | Architecture Decision Records |
 | [AGENTS.md](AGENTS.md) | Instructions for AI agents working on this repository |

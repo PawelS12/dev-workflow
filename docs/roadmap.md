@@ -60,7 +60,7 @@ A project using `dev-workflow`:
   1. require a clean `main` (submodules included) in sync with `origin`,
   2. compute the version from commits and fragments since the last tag ([ADR 0003](adr/0003-changelog-from-fragments.md)), or take it from the argument,
   3. create the branch `chore/release-vX.Y.Z`,
-  4. update the version files listed in `.dev-workflow/config.toml` (including the version line in `README.md`, with the release date),
+  4. update the version files listed in `.dev-workflow/config.toml` (including the version badge in `README.md`),
   5. generate the changelog section `## [X.Y.Z] - YYYY-MM-DD` from the fragments, grouped by type,
   6. remove consumed fragments and commit `chore(release): vX.Y.Z`,
   7. **never push**: print the commands to push the branch and open the Pull Request.
@@ -87,8 +87,9 @@ Each stage is one branch and one Pull Request.
 | 3 | `feat/release-command` | `dev.py release` and `dev.py tag`: version from commits and fragments, config, version files, changelog, `--dry-run`, tests; no git-cliff (ADR 0003, 0006) | |
 | 4 | `feat/check-command` | `dev.py check`, `commit-msg`, `install-hook` | |
 | 5 | `ci/reusable-workflows` | `build-test`, `cmake-ci`, `pr-lint`, `release`, `self-ci`, `self-release`, [docs/ci.md](ci.md) | |
-| 6 | `feat/init-command` | `templates/`, `dev.py init`, `dev.py sync`; version line in this `README.md` replaces the status note | **v1.0.0**, released with its own tooling |
+| 6 | `feat/init-command` | `templates/` (including `docs/architecture.md` with diagram placeholders), `dev.py init`, `dev.py sync`; drop the "work in progress" status note from this `README.md` | **v1.0.0**, released with its own tooling |
 | 7 | pilot in `smart-home-simulator` | `master` -> `main`, baseline tag `v0.1.0`, `dev.py init`, CI, then refactoring PRs | `v0.2.0` ... `v1.0.0` |
 | later | `feat/python-preset`, ... | presets and `init` detection for other languages | MINOR |
+| later | `docs/interactive-guide` | `docs/index.html`: self-contained interactive guide (clickable flow, commit graph, version calculator, commit message validator); rules embedded as JSON and tested against `dev.py`; can be served by GitHub Pages | |
 
 Existing commits in older projects do not follow Conventional Commits; only commits after the baseline tag count for the version bump, and the changelog starts with the first fragments.

@@ -1,0 +1,9 @@
+# Release settings of dev-workflow itself, read by tools/dev.py (ADR 0002).
+
+[release]
+# Projects pin the moving major tag (v1); `dev.py tag` prints how to move it.
+major_tag = true
+
+[[version_file]]
+path = "README.md"
+pattern = 'img\.shields\.io/badge/version-(\d+\.\d+\.\d+)-'

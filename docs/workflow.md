@@ -79,10 +79,10 @@ What changed and why, written for someone reading the changelog.
   - The house layout can be loaded from a JSON file.
   ```
 
-- `README.md` starts with the version it describes, updated by the release tool like any other version file:
+- `README.md` starts with a static badge of the version it describes, linked to the changelog and updated by the release tool like any other version file. A static badge shows the right version also on old tags, unlike a badge that asks GitHub for the newest release:
 
   ```markdown
-  > **Version:** 1.2.0 (2026-12-15) · [Changelog](CHANGELOG.md)
+  [![version](https://img.shields.io/badge/version-1.2.0-blue)](CHANGELOG.md)
   ```
 - Versions follow [Semantic Versioning](https://semver.org/): annotated tags `vX.Y.Z`.
   - `fix` bumps PATCH, `feat` bumps MINOR, a breaking change bumps MAJOR (MINOR while in `0.x`).
