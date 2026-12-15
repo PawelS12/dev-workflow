@@ -2,8 +2,11 @@
 """dev-workflow command line tool.
 
 Commands:
-  release  prepare a release branch: version files, CHANGELOG.md, consumed fragments
-  tag      after the release Pull Request is merged: annotated tag on main
+  check         validate the current branch: name, commit messages, changelog fragments
+  commit-msg    validate a commit message file (used by the commit-msg hook)
+  install-hook  install the commit-msg hook in the current repository
+  release       prepare a release branch: version files, CHANGELOG.md, consumed fragments
+  tag           after the release Pull Request is merged: annotated tag on main
 
 Python 3.11+ standard library only. See docs/workflow.md and docs/adr/ in dev-workflow.
 """
@@ -30,6 +33,14 @@ BUMP_NAMES = {NONE: "none", PATCH: "patch", MINOR: "minor", MAJOR: "major"}
 TYPE_BUMP = {"feat": MINOR, "fix": PATCH, "perf": PATCH, "refactor": PATCH}
 TYPE_SECTION = {"feat": "Added", "fix": "Fixed", "refactor": "Changed", "perf": "Changed"}
 SECTION_ORDER = ("Added", "Changed", "Fixed")
+
+COMMIT_TYPES = ("feat", "fix", "refactor", "perf", "docs", "test", "ci", "chore")
+FRAGMENT_REQUIRED = ("feat", "fix")
+MAX_SUBJECT_LENGTH = 72
+BRANCH_RE = re.compile(rf"^(?P<type>{'|'.join(COMMIT_TYPES)})/[a-z0-9]+(?:[-.][a-z0-9]+)*$")
+FIXUP_PREFIXES = ("fixup! ", "squash! ", "amend! ")
+SCISSORS = "------------------------ >8 ------------------------"
+HOOK_MARKER = "# Installed by dev-workflow"
 
 COMMIT_RE = re.compile(
     r"^(?P<type>[a-z]+)(?:\((?P<scope>[^()\r\n]*)\))?(?P<bang>!)?: (?P<description>\S.*)$"
@@ -111,6 +122,38 @@ def parse_commit(message: str) -> Commit | None:
         description=match["description"],
         breaking=bool(match["bang"]) or bool(BREAKING_FOOTER_RE.search(body)),
     )
+
+
+def commit_problems(message: str) -> list[str]:
+    """Problems with a commit message against docs/workflow.md; empty if it is valid."""
+    lines = message.strip().splitlines()
+    subject = lines[0].strip() if lines else ""
+    commit = parse_commit(message)
+    if commit is None:
+        return [f"{subject!r}: expected '<type>[(<scope>)][!]: <description>' with type one of {', '.join(COMMIT_TYPES)}"]
+    problems = []
+    if commit.type not in COMMIT_TYPES:
+        problems.append(f"{subject!r}: unknown type {commit.type!r}, expected one of {', '.join(COMMIT_TYPES)}")
+    if len(subject) > MAX_SUBJECT_LENGTH:
+        problems.append(f"{subject!r}: {len(subject)} characters, at most {MAX_SUBJECT_LENGTH}")
+    if commit.description[:1].isupper():
+        problems.append(f"{subject!r}: start the description with a lowercase letter")
+    if subject.endswith("."):
+        problems.append(f"{subject!r}: no period at the end")
+    if len(lines) > 1 and lines[1].strip():
+        problems.append(f"{subject!r}: leave the second line empty, between the subject and the body")
+    return problems
+
+
+def clean_message(raw: str) -> str:
+    """The commit message as git stores it: without comment lines and the verbose diff."""
+    lines = []
+    for line in raw.replace("\r\n", "\n").split("\n"):
+        if line.startswith("#") and SCISSORS in line:
+            break
+        if not line.startswith("#"):
+            lines.append(line)
+    return "\n".join(lines).strip()
 
 
 # --------------------------------------------------------------------------- fragments
@@ -362,6 +405,109 @@ def preflight(root: Path, config: Config, fetch: bool) -> list[str]:
 # --------------------------------------------------------------------------- commands
 
 
+def branch_problems(branch: str, config: Config) -> list[str]:
+    if branch == config.branch:
+        return [f"you are on {config.branch!r}; create a branch '<type>/<short-description>' first"]
+    if not BRANCH_RE.match(branch):
+        return [f"branch {branch!r}: expected '<type>/<short-description>' in kebab-case, "
+                f"type one of {', '.join(COMMIT_TYPES)}"]
+    return []
+
+
+def cmd_check(root: Path, args: argparse.Namespace) -> int:
+    config = load_config(root)
+    branch = args.branch or git(root, "branch", "--show-current").strip()
+    if not branch:
+        raise DevError("detached HEAD; check out a branch or pass --branch")
+    problems = branch_problems(branch, config)
+    if branch == config.branch:
+        raise DevError(problems[0])
+
+    upstream = f"{config.remote}/{config.branch}"
+    base_ref = args.base or (upstream if git(root, "rev-parse", "--verify", "--quiet", upstream, check=False).strip()
+                             else config.branch)
+    base = git(root, "merge-base", base_ref, "HEAD").strip()
+
+    commits = git(root, "log", "--reverse", "--format=%h%x1f%p%x1f%B%x1e", f"{base}..HEAD").split("\x1e")
+    count = 0
+    for record in filter(str.strip, commits):
+        short, parents, message = record.strip("\n").split("\x1f", 2)
+        count += 1
+        subject = message.strip().splitlines()[0] if message.strip() else ""
+        if len(parents.split()) > 1:
+            problems.append(f"{short} is a merge commit; update the branch with 'git rebase {base_ref}' instead")
+        elif subject.startswith(FIXUP_PREFIXES):
+            problems.append(f"{short} {subject!r}: fold it into its commit with 'git rebase -i --autosquash {base_ref}'")
+        else:
+            problems += [f"{short} {problem}" for problem in commit_problems(message)]
+
+    added = git(root, "diff", "--name-only", "--diff-filter=A", base, "HEAD", "--", FRAGMENTS_DIR.as_posix()).split()
+    added_fragments = [path for path in added if path.endswith(".md")]
+    match = BRANCH_RE.match(branch)
+    if match and match["type"] in FRAGMENT_REQUIRED and not added_fragments:
+        problems.append(f"a {match['type']} branch needs a changelog fragment in {FRAGMENTS_DIR.as_posix()}/, "
+                        f"e.g. {FRAGMENTS_DIR.as_posix()}/{branch.replace('/', '-')}.md")
+    try:
+        load_fragments(root)
+    except DevError as error:
+        problems.append(str(error))
+
+    print(f"Branch:    {branch}")
+    print(f"Base:      {base_ref} ({base[:7]})")
+    print(f"Commits:   {count}")
+    print(f"Fragments: {', '.join(added_fragments) or 'none added'}")
+    if problems:
+        print("\nProblems:")
+        print("\n".join(f"  - {problem}" for problem in problems))
+        return 1
+    print("\nOK")
+    return 0
+
+
+def cmd_commit_msg(root: Path, args: argparse.Namespace) -> int:
+    message = clean_message(Path(args.file).read_text(encoding="utf-8", errors="replace"))
+    subject = message.splitlines()[0] if message else ""
+    if not message or subject.startswith(("Merge ", *FIXUP_PREFIXES)):
+        return 0  # empty messages are refused by git itself; merges and fix-ups are checked by 'check'
+    problems = commit_problems(message)
+    if not problems:
+        return 0
+    print("commit message rejected by dev-workflow:", file=sys.stderr)
+    print("\n".join(f"  - {problem}" for problem in problems), file=sys.stderr)
+    print("Example: 'feat(io): load the house layout from JSON'. See docs/workflow.md.", file=sys.stderr)
+    return 1
+
+
+def hook_script() -> str:
+    python = Path(sys.executable).as_posix()
+    script = Path(__file__).resolve().as_posix()
+    return (
+        "#!/bin/sh\n"
+        f"{HOOK_MARKER} (dev.py install-hook): validate the commit message format.\n"
+        f'exec "{python}" "{script}" commit-msg "$1"\n'
+    )
+
+
+def cmd_install_hook(root: Path, args: argparse.Namespace) -> int:
+    hooks = Path(git(root, "rev-parse", "--git-path", "hooks").strip())
+    path = hooks if hooks.is_absolute() else root / hooks
+    path = path / "commit-msg"
+    content = hook_script()
+    if path.is_file():
+        existing = path.read_text(encoding="utf-8", errors="replace")
+        if existing == content:
+            print(f"{path} is already installed.")
+            return 0
+        if HOOK_MARKER not in existing and not args.force:
+            raise DevError(f"{path} exists and was not installed by dev-workflow; use --force to replace it")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
+        file.write(content)
+    path.chmod(0o755)
+    print(f"Installed {path}")
+    return 0
+
+
 def cmd_release(root: Path, args: argparse.Namespace) -> int:
     config = load_config(root)
     problems = preflight(root, config, fetch=not args.no_fetch)
@@ -484,7 +630,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-C", dest="directory", default=".", help="run in this repository (default: .)")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    release = commands.add_parser("release", help="prepare a release branch")
+    check = commands.add_parser("check", help="validate the current branch before a Pull Request")
+    check.add_argument("--base", help="compare with this ref (default: origin/main, or main)")
+    check.add_argument("--branch", help="branch name to validate (default: the current branch)")
+    check.set_defaults(handler=cmd_check)
+
+    commit_msg = commands.add_parser("commit-msg", help="validate a commit message file")
+    commit_msg.add_argument("file", help="the file git passes to the commit-msg hook")
+    commit_msg.set_defaults(handler=cmd_commit_msg)
+
+    install_hook = commands.add_parser("install-hook", help="install the commit-msg hook")
+    install_hook.add_argument("--force", action="store_true", help="replace a commit-msg hook not made by dev-workflow")
+    install_hook.set_defaults(handler=cmd_install_hook)
+
+    release =commands.add_parser("release", help="prepare a release branch")
     release.add_argument("--version", help="release this version instead of computing it")
     release.add_argument("--dry-run", action="store_true", help="show the release without changing anything")
     release.add_argument("--date", help="release date, YYYY-MM-DD (default: today)")

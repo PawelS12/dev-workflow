@@ -14,7 +14,7 @@
 ```
 dev-workflow/
 ├── AGENTS.md, CLAUDE.md          # agent instructions for this repository (ADR 0004)
-├── tools/dev.py                  # CLI: init | sync | check | release | tag (Python standard library only)
+├── tools/dev.py                  # CLI: init | sync | check | commit-msg | install-hook | release | tag
 ├── templates/                    # copied into a project by `dev.py init`
 │   ├── AGENTS.md, CLAUDE.md      # owned by the project after init
 │   ├── .dev-workflow/config.toml # per language: version files (ADR 0002)
@@ -23,7 +23,6 @@ dev-workflow/
 │   ├── .changes/unreleased/.gitkeep
 │   ├── docs/adr/0000-template.md
 │   └── .editorconfig, .gitattributes, .gitignore, .clang-format (C++)
-├── hooks/commit-msg              # optional local commit message validation
 ├── .github/workflows/            # reusable workflows (on: workflow_call)
 │   ├── build-test.yml            # generic: build-command, test-command, os, submodules
 │   ├── cmake-ci.yml              # preset: CMake configure, build, ctest; clang-format check
@@ -51,9 +50,11 @@ A project using `dev-workflow`:
 
 ## `dev.py`
 
-- `init`: detect the project type, copy templates (never overwrite, show differences), install `.dev-workflow/workflow.md` and the `commit-msg` hook, create `.changes/unreleased/`.
+- `init`: detect the project type, copy templates (never overwrite, show differences), install `.dev-workflow/workflow.md`, run `install-hook`, create `.changes/unreleased/`.
 - `sync`: refresh the managed files (`.dev-workflow/workflow.md`) to the version of the local clone; show what changed.
-- `check`: validate the current branch name, commit messages since `main`, that `feat`/`fix` branches have a fragment, and that managed files are up to date.
+- `check [--base REF] [--branch NAME]`: validate the branch name, every commit since `main` (format, length, no merge or fix-up commits), that `feat`/`fix` branches add a fragment and that all fragments parse; later also that managed files are up to date.
+- `commit-msg FILE`: validate one commit message; called by the hook.
+- `install-hook [--force]`: write `.git/hooks/commit-msg`, which calls `commit-msg` with the absolute paths of the current Python and `dev.py`; never replaces a foreign hook without `--force`.
 - `release [--version X.Y.Z] [--dry-run]`:
   1. require a clean `main` (submodules included) in sync with `origin`,
   2. compute the version from commits and fragments since the last tag ([ADR 0003](adr/0003-changelog-from-fragments.md)), or take it from the argument,
@@ -83,7 +84,7 @@ Each stage is one branch and one Pull Request.
 | 1 | `chore/repo-skeleton` | README, LICENSE, .gitignore, .gitattributes, `docs/workflow.md`, ADRs 0001-0004, `AGENTS.md`, `CLAUDE.md`, this roadmap | |
 | 2 | `docs/merge-strategy` | merge commits instead of squash (ADR 0005) | |
 | 3 | `feat/release-command` | `dev.py release` and `dev.py tag`: version from commits and fragments, config, version files, changelog, `--dry-run`, tests; no git-cliff (ADR 0003, 0006) | |
-| 4 | `feat/check-command` | `dev.py check`, `commit-msg` hook | |
+| 4 | `feat/check-command` | `dev.py check`, `commit-msg`, `install-hook` | |
 | 5 | `ci/reusable-workflows` | `build-test`, `cmake-ci`, `pr-lint`, `release`, `self-ci` | |
 | 6 | `feat/init-command` | `templates/`, `dev.py init`, `dev.py sync`; version line in this `README.md` replaces the status note | **v1.0.0**, released with its own tooling |
 | 7 | pilot in `smart-home-simulator` | `master` -> `main`, baseline tag `v0.1.0`, `dev.py init`, CI, then refactoring PRs | `v0.2.0` ... `v1.0.0` |

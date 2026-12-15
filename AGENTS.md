@@ -15,7 +15,8 @@ Follow @docs/workflow.md (branches, commits, changelog fragments, releases, rule
 ## Rules specific to this repository
 
 - `tools/dev.py` uses the **Python standard library only** (Python 3.11+, for `tomllib`) and must run on Windows and Linux.
-- Every `dev.py` command needs unit tests in `tests/`; run them with `python -m unittest discover -s tests` once that directory exists.
+- Every `dev.py` command needs tests in `tests/`; run them with `python -m unittest discover -s tests`.
+- Before committing, run `python tools/dev.py check`; install the hook once per clone with `python tools/dev.py install-hook`.
 - Shared workflows in `.github/workflows/` are public API. Renaming or removing an input, or changing behaviour incompatibly, is a breaking change and needs a new major tag (`v2`).
 - `docs/workflow.md` is distributed to every project: keep it concise, universal and free of project-specific details.
 - Documentation, code and commit messages are in English.
