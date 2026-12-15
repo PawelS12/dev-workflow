@@ -1,0 +1,519 @@
+#!/usr/bin/env python3
+"""dev-workflow command line tool.
+
+Commands:
+  release  prepare a release branch: version files, CHANGELOG.md, consumed fragments
+  tag      after the release Pull Request is merged: annotated tag on main
+
+Python 3.11+ standard library only. See docs/workflow.md and docs/adr/ in dev-workflow.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import re
+import subprocess
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+CONFIG_PATH = Path(".dev-workflow") / "config.toml"
+FRAGMENTS_DIR = Path(".changes") / "unreleased"
+CHANGELOG_PATH = Path("CHANGELOG.md")
+
+NONE, PATCH, MINOR, MAJOR = range(4)
+BUMP_NAMES = {NONE: "none", PATCH: "patch", MINOR: "minor", MAJOR: "major"}
+
+# Commit and fragment types that change the version, and their changelog sections.
+TYPE_BUMP = {"feat": MINOR, "fix": PATCH, "perf": PATCH, "refactor": PATCH}
+TYPE_SECTION = {"feat": "Added", "fix": "Fixed", "refactor": "Changed", "perf": "Changed"}
+SECTION_ORDER = ("Added", "Changed", "Fixed")
+
+COMMIT_RE = re.compile(
+    r"^(?P<type>[a-z]+)(?:\((?P<scope>[^()\r\n]*)\))?(?P<bang>!)?: (?P<description>\S.*)$"
+)
+BREAKING_FOOTER_RE = re.compile(r"^BREAKING[ -]CHANGE: ", re.MULTILINE)
+SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
+RELEASE_HEADING_RE = re.compile(r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}[ \t]*$", re.MULTILINE)
+UNRELEASED_RE = re.compile(r"^## \[Unreleased\][^\n]*\n", re.MULTILINE)
+
+CHANGELOG_HEADER = """# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+"""
+
+
+class DevError(Exception):
+    """An error reported to the user without a traceback."""
+
+
+# --------------------------------------------------------------------------- versions
+
+
+Version = tuple[int, int, int]
+
+
+def parse_version(text: str) -> Version:
+    match = SEMVER_RE.match(text)
+    if not match:
+        raise DevError(f"invalid version {text!r}, expected X.Y.Z")
+    return int(match[1]), int(match[2]), int(match[3])
+
+
+def format_version(version: Version) -> str:
+    return ".".join(str(part) for part in version)
+
+
+def next_version(current: Version, bump: int) -> Version:
+    major, minor, patch = current
+    if bump == MAJOR and major == 0:
+        bump = MINOR  # breaking changes bump MINOR while in 0.x
+    if bump == MAJOR:
+        return major + 1, 0, 0
+    if bump == MINOR:
+        return major, minor + 1, 0
+    if bump == PATCH:
+        return major, minor, patch + 1
+    return current
+
+
+# --------------------------------------------------------------------------- commits
+
+
+@dataclass(frozen=True)
+class Commit:
+    type: str
+    scope: str | None
+    description: str
+    breaking: bool
+
+
+def parse_commit(message: str) -> Commit | None:
+    """Parse a Conventional Commits message; return None if it does not follow the format."""
+    lines = message.strip().splitlines()
+    if not lines:
+        return None
+    match = COMMIT_RE.match(lines[0].strip())
+    if not match:
+        return None
+    body = "\n".join(lines[1:])
+    return Commit(
+        type=match["type"],
+        scope=match["scope"],
+        description=match["description"],
+        breaking=bool(match["bang"]) or bool(BREAKING_FOOTER_RE.search(body)),
+    )
+
+
+# --------------------------------------------------------------------------- fragments
+
+
+@dataclass(frozen=True)
+class Fragment:
+    path: Path
+    type: str
+    breaking: bool
+    text: str
+
+
+def parse_fragment(path: Path) -> Fragment:
+    content = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    match = re.match(r"^---\n(.*?)\n---\n(.*)$", content, re.DOTALL)
+    if not match:
+        raise DevError(f"{path}: expected front matter between '---' lines")
+    meta: dict[str, str] = {}
+    for line in match[1].splitlines():
+        if not line.strip():
+            continue
+        key, sep, value = line.partition(":")
+        if not sep:
+            raise DevError(f"{path}: invalid front matter line {line!r}")
+        meta[key.strip()] = value.strip()
+    unknown = set(meta) - {"type", "breaking"}
+    if unknown:
+        raise DevError(f"{path}: unknown front matter keys: {', '.join(sorted(unknown))}")
+    kind = meta.get("type", "")
+    if kind not in TYPE_SECTION:
+        raise DevError(f"{path}: type must be one of {', '.join(TYPE_SECTION)}, got {kind!r}")
+    breaking = meta.get("breaking", "false").lower()
+    if breaking not in ("true", "false"):
+        raise DevError(f"{path}: breaking must be true or false, got {breaking!r}")
+    text = match[2].strip()
+    if not text:
+        raise DevError(f"{path}: the description is empty")
+    return Fragment(path=path, type=kind, breaking=breaking == "true", text=text)
+
+
+def load_fragments(root: Path) -> list[Fragment]:
+    directory = root / FRAGMENTS_DIR
+    if not directory.is_dir():
+        return []
+    return [parse_fragment(path) for path in sorted(directory.glob("*.md"))]
+
+
+def compute_bump(messages: list[str], fragments: list[Fragment]) -> int:
+    bump = NONE
+    for message in messages:
+        commit = parse_commit(message)
+        if commit is None:
+            continue
+        bump = max(bump, MAJOR if commit.breaking else TYPE_BUMP.get(commit.type, NONE))
+    for fragment in fragments:
+        bump = max(bump, MAJOR if fragment.breaking else TYPE_BUMP[fragment.type])
+    return bump
+
+
+# --------------------------------------------------------------------------- changelog
+
+
+def render_section(version: str, date: str, fragments: list[Fragment]) -> str:
+    lines = [f"## [{version}] - {date}", ""]
+    if not fragments:
+        lines += ["Internal changes only.", ""]
+        return "\n".join(lines)
+    by_section: dict[str, list[Fragment]] = {}
+    for fragment in sorted(fragments, key=lambda f: (not f.breaking, f.path.name)):
+        by_section.setdefault(TYPE_SECTION[fragment.type], []).append(fragment)
+    for section in SECTION_ORDER:
+        if section not in by_section:
+            continue
+        lines += [f"### {section}", ""]
+        lines += [render_item(fragment) for fragment in by_section[section]]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def render_item(fragment: Fragment) -> str:
+    first, *rest = fragment.text.splitlines()
+    prefix = "**Breaking:** " if fragment.breaking else ""
+    return "\n".join([f"- {prefix}{first}"] + [f"  {line}" if line.strip() else "" for line in rest])
+
+
+def insert_section(changelog: str | None, section: str) -> str:
+    """Insert a release section below [Unreleased], creating the changelog if needed."""
+    text = (changelog if changelog is not None else CHANGELOG_HEADER).replace("\r\n", "\n")
+    unreleased = UNRELEASED_RE.search(text)
+    if unreleased:
+        rest = text[unreleased.end():].lstrip("\n")
+        if rest and not rest.startswith("## ["):
+            raise DevError(
+                "CHANGELOG.md has text under [Unreleased]; move it into fragments in "
+                f"{FRAGMENTS_DIR.as_posix()}/ and leave the section empty"
+            )
+        return text[: unreleased.end()] + "\n" + section + ("\n" + rest if rest else "")
+    first_release = re.search(r"^## \[", text, re.MULTILINE)
+    if first_release:
+        return text[: first_release.start()] + section + "\n" + text[first_release.start():]
+    return text.rstrip("\n") + "\n\n" + section
+
+
+def latest_section(changelog: str) -> tuple[str, str]:
+    """Return the version and the text of the newest release section."""
+    text = changelog.replace("\r\n", "\n")
+    match = RELEASE_HEADING_RE.search(text)
+    if not match:
+        raise DevError("CHANGELOG.md has no release section '## [X.Y.Z] - YYYY-MM-DD'")
+    following = re.search(r"^## \[", text[match.end():], re.MULTILINE)
+    end = match.end() + following.start() if following else len(text)
+    return match[1], text[match.start():end].strip() + "\n"
+
+
+# --------------------------------------------------------------------------- version files
+
+
+def replace_group(text: str, pattern: str, value: str, where: str) -> str:
+    regex = re.compile(pattern, re.MULTILINE)
+    if regex.groups < 1:
+        raise DevError(f"{where}: pattern {pattern!r} has no group to replace")
+    matches = list(regex.finditer(text))
+    if len(matches) != 1:
+        raise DevError(f"{where}: pattern {pattern!r} matched {len(matches)} times, expected exactly once")
+    match = matches[0]
+    return text[: match.start(1)] + value + text[match.end(1):]
+
+
+def update_version_file(root: Path, entry: dict, version: str, date: str) -> Path:
+    path = root / entry["path"]
+    if not path.is_file():
+        raise DevError(f"{entry['path']}: version file not found")
+    with open(path, encoding="utf-8", newline="") as file:
+        text = file.read()
+    text = replace_group(text, entry["pattern"], version, entry["path"])
+    if "date_pattern" in entry:
+        text = replace_group(text, entry["date_pattern"], date, entry["path"])
+    with open(path, "w", encoding="utf-8", newline="") as file:
+        file.write(text)
+    return path
+
+
+# --------------------------------------------------------------------------- configuration
+
+
+@dataclass
+class Config:
+    branch: str = "main"
+    remote: str = "origin"
+    major_tag: bool = False
+    version_files: list[dict] = field(default_factory=list)
+
+
+def load_config(root: Path) -> Config:
+    path = root / CONFIG_PATH
+    if not path.is_file():
+        return Config()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as error:
+        raise DevError(f"{CONFIG_PATH.as_posix()}: {error}") from error
+    release = data.get("release", {})
+    config = Config(
+        branch=release.get("branch", "main"),
+        remote=release.get("remote", "origin"),
+        major_tag=release.get("major_tag", False),
+        version_files=data.get("version_file", []),
+    )
+    for index, entry in enumerate(config.version_files):
+        for key in ("path", "pattern"):
+            if not isinstance(entry.get(key), str):
+                raise DevError(f"{CONFIG_PATH.as_posix()}: version_file #{index + 1} needs a string '{key}'")
+        for key in ("pattern", "date_pattern"):
+            if key in entry:
+                try:
+                    re.compile(entry[key])
+                except re.error as error:
+                    raise DevError(f"{CONFIG_PATH.as_posix()}: invalid {key} in {entry['path']}: {error}") from error
+    return config
+
+
+# --------------------------------------------------------------------------- git
+
+
+def git(root: Path, *args: str, check: bool = True) -> str:
+    result = subprocess.run(
+        ["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
+    if check and result.returncode != 0:
+        raise DevError(f"git {' '.join(args)} failed:\n{result.stderr.strip()}")
+    return result.stdout
+
+
+def repo_root(start: Path) -> Path:
+    result = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], cwd=start, capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        raise DevError(f"{start} is not inside a git repository")
+    return Path(result.stdout.strip())
+
+
+def latest_tag(root: Path) -> tuple[str | None, Version]:
+    """The highest vX.Y.Z tag reachable from HEAD, and its version (0.0.0 if none)."""
+    tags = [
+        (parse_version(match[1]), name)
+        for name in git(root, "tag", "--list", "v*", "--merged", "HEAD").split()
+        if (match := TAG_RE.match(name))
+    ]
+    if not tags:
+        return None, (0, 0, 0)
+    version, name = max(tags)
+    return name, version
+
+
+def commit_messages(root: Path, since_tag: str | None) -> list[str]:
+    revision = f"{since_tag}..HEAD" if since_tag else "HEAD"
+    output = git(root, "log", "--format=%B%x00", revision)
+    return [message.strip() for message in output.split("\x00") if message.strip()]
+
+
+def tag_exists(root: Path, tag: str) -> bool:
+    return bool(git(root, "tag", "--list", tag).strip())
+
+
+def preflight(root: Path, config: Config, fetch: bool) -> list[str]:
+    """Problems that block a release: wrong branch, unclean tree, out of sync with the remote."""
+    problems = []
+    branch = git(root, "branch", "--show-current").strip()
+    if branch != config.branch:
+        problems.append(f"current branch is {branch or '(detached HEAD)'!r}, expected {config.branch!r}")
+    if git(root, "status", "--porcelain").strip():
+        problems.append("the working tree is not clean; commit or stash your changes")
+    submodules = git(root, "submodule", "status", "--recursive")
+    if any(line[:1] in "-+U" for line in submodules.splitlines()):
+        problems.append("submodules are not initialized or not at the recorded commit")
+    upstream = f"{config.remote}/{config.branch}"
+    if fetch:
+        git(root, "fetch", "--quiet", config.remote, config.branch)
+    remote_head = git(root, "rev-parse", "--verify", "--quiet", upstream, check=False).strip()
+    if not remote_head:
+        problems.append(f"{upstream} not found; push {config.branch} first")
+    elif remote_head != git(root, "rev-parse", "HEAD").strip():
+        problems.append(f"{config.branch} is not in sync with {upstream}; pull or push first")
+    return problems
+
+
+# --------------------------------------------------------------------------- commands
+
+
+def cmd_release(root: Path, args: argparse.Namespace) -> int:
+    config = load_config(root)
+    problems = preflight(root, config, fetch=not args.no_fetch)
+    if problems and not args.dry_run:
+        raise DevError("cannot release:\n" + "\n".join(f"  - {problem}" for problem in problems))
+
+    previous_tag, current = latest_tag(root)
+    messages = commit_messages(root, previous_tag)
+    fragments = load_fragments(root)
+
+    if args.version:
+        new = parse_version(args.version)
+        if new <= current:
+            raise DevError(f"version {args.version} is not newer than {format_version(current)}")
+        reason = "set by --version"
+    else:
+        bump = compute_bump(messages, fragments)
+        if bump == NONE:
+            since = previous_tag or "the first commit"
+            raise DevError(f"nothing to release: no feat, fix, perf, refactor or breaking change since {since}")
+        new = next_version(current, bump)
+        reason = f"{BUMP_NAMES[bump]} bump"
+
+    version = format_version(new)
+    tag = f"v{version}"
+    if tag_exists(root, tag):
+        raise DevError(f"tag {tag} already exists")
+    date = args.date or dt.date.today().isoformat()
+    branch = f"chore/release-{tag}"
+    section = render_section(version, date, fragments)
+
+    print(f"Previous release: {previous_tag or 'none'}")
+    print(f"Next release:     {tag} ({reason}, {len(messages)} commits, {len(fragments)} fragments)")
+    print(f"Release branch:   {branch}")
+    print(f"Version files:    {', '.join(entry['path'] for entry in config.version_files) or 'none'}")
+    print()
+    print(section)
+
+    if args.dry_run:
+        if problems:
+            print("A real release would stop here:")
+            print("\n".join(f"  - {problem}" for problem in problems))
+        print("Dry run: nothing changed.")
+        return 0
+
+    git(root, "switch", "--quiet", "--create", branch)
+    changed = [update_version_file(root, entry, version, date) for entry in config.version_files]
+    changelog_path = root / CHANGELOG_PATH
+    existing = changelog_path.read_text(encoding="utf-8") if changelog_path.is_file() else None
+    with open(changelog_path, "w", encoding="utf-8", newline="\n") as file:
+        file.write(insert_section(existing, section))
+    changed.append(changelog_path)
+    git(root, "add", "--", *(str(path.relative_to(root)) for path in changed))
+    if fragments:
+        git(root, "rm", "--quiet", "--", *(str(f.path.relative_to(root)) for f in fragments))
+    git(root, "commit", "--quiet", "-m", f"chore(release): {tag}")
+
+    print(f"Created branch {branch} with commit 'chore(release): {tag}'.")
+    print("Next steps:")
+    print(f"  git push -u {config.remote} {branch}")
+    print(f"  open a Pull Request titled 'chore(release): {tag}' and merge it")
+    print(f"  git switch {config.branch} && git pull")
+    print(f"  python {Path(__file__).as_posix()} tag")
+    return 0
+
+
+def cmd_tag(root: Path, args: argparse.Namespace) -> int:
+    config = load_config(root)
+    problems = preflight(root, config, fetch=not args.no_fetch)
+    if problems:
+        raise DevError("cannot tag:\n" + "\n".join(f"  - {problem}" for problem in problems))
+
+    changelog_path = root / CHANGELOG_PATH
+    if not changelog_path.is_file():
+        raise DevError("CHANGELOG.md not found; run 'release' first")
+    version, notes = latest_section(changelog_path.read_text(encoding="utf-8"))
+    tag = f"v{version}"
+    if tag_exists(root, tag):
+        raise DevError(f"tag {tag} already exists; the newest changelog section is already released")
+    previous_tag, current = latest_tag(root)
+    if parse_version(version) <= current:
+        raise DevError(f"CHANGELOG.md version {version} is not newer than {previous_tag}")
+
+    release_title = f"chore(release): {tag}"
+    revision = f"{previous_tag}..HEAD" if previous_tag else "HEAD"
+    release_commit = None
+    for line in git(root, "log", "--no-merges", "--format=%H %s", revision).splitlines():
+        sha, _, subject = line.partition(" ")
+        if subject.startswith(release_title):
+            release_commit = sha
+            break
+    if release_commit is None:
+        raise DevError(f"no commit '{release_title}' on {config.branch}; merge the release Pull Request first")
+    # HEAD must be the release commit itself, or the merge commit that brought it in.
+    head = git(root, "rev-parse", "HEAD").strip()
+    after = git(root, "rev-list", f"{release_commit}..HEAD").split()
+    head_parents = git(root, "rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+    if after and not (after == [head] and release_commit in head_parents):
+        raise DevError(
+            f"{config.branch} has commits after the release; "
+            "they would be tagged without a changelog entry"
+        )
+
+    git(root, "tag", "--annotate", "--cleanup=whitespace", "-m", f"{tag}\n\n{notes}", tag)
+    print(f"Created annotated tag {tag} on {git(root, 'rev-parse', '--short', 'HEAD').strip()}.")
+    print("Next steps:")
+    print(f"  git push {config.remote} {tag}")
+    if config.major_tag and parse_version(version)[0] >= 1:
+        major = f"v{parse_version(version)[0]}"
+        print(f"  git tag -f -a {major} -m \"{major} -> {tag}\" {tag}")
+        print(f"  git push -f {config.remote} {major}")
+    return 0
+
+
+# --------------------------------------------------------------------------- entry point
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="dev.py", description="dev-workflow release tooling")
+    parser.add_argument("-C", dest="directory", default=".", help="run in this repository (default: .)")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    release = commands.add_parser("release", help="prepare a release branch")
+    release.add_argument("--version", help="release this version instead of computing it")
+    release.add_argument("--dry-run", action="store_true", help="show the release without changing anything")
+    release.add_argument("--date", help="release date, YYYY-MM-DD (default: today)")
+    release.add_argument("--no-fetch", action="store_true", help="do not fetch the remote before checking")
+    release.set_defaults(handler=cmd_release)
+
+    tag = commands.add_parser("tag", help="tag the merged release on main")
+    tag.add_argument("--no-fetch", action="store_true", help="do not fetch the remote before checking")
+    tag.set_defaults(handler=cmd_tag)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    args = build_parser().parse_args(argv)
+    try:
+        date = getattr(args, "date", None)
+        if date:
+            try:
+                dt.date.fromisoformat(date)
+            except ValueError as error:
+                raise DevError(f"invalid --date {date!r}, expected YYYY-MM-DD") from error
+        root = repo_root(Path(args.directory))
+        return args.handler(root, args)
+    except DevError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
