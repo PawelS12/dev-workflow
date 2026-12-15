@@ -1,0 +1,59 @@
+# Reusable: validate a Pull Request against docs/workflow.md.
+# Branch name, every commit message, changelog fragment (dev.py check) and the PR title.
+#
+# Caller (in a project):
+#   on: pull_request
+#   jobs:
+#     pr-lint:
+#       uses: PawelS12/dev-workflow/.github/workflows/pr-lint.yml@v1
+name: pr-lint
+
+on:
+  workflow_call:
+    inputs:
+      dev-workflow-ref:
+        description: Ref of PawelS12/dev-workflow whose dev.py is used; keep it equal to the ref in `uses:`.
+        type: string
+        default: v1
+
+permissions:
+  contents: read
+
+jobs:
+  pr-lint:
+    name: branch, commits, fragment, title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the Pull Request head
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}  # the branch itself, not GitHub's test merge
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out dev-workflow
+        uses: actions/checkout@v7
+        with:
+          repository: PawelS12/dev-workflow
+          ref: ${{ inputs.dev-workflow-ref }}
+          path: .dev-workflow-tools
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+
+      - name: dev.py check
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: python .dev-workflow-tools/tools/dev.py check --branch "$HEAD_REF" --base "origin/$BASE_REF"
+
+      - name: Pull Request title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          printf '%s\n' "$TITLE" > "$RUNNER_TEMP/title.txt"
+          python .dev-workflow-tools/tools/dev.py commit-msg "$RUNNER_TEMP/title.txt"
