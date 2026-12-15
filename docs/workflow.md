@@ -86,7 +86,9 @@ What changed and why, written for someone reading the changelog.
   - `fix` bumps PATCH, `feat` bumps MINOR, a breaking change bumps MAJOR (MINOR while in `0.x`).
   - `0.x.y` during heavy changes, `1.0.0` once the project is stable.
 - Version numbers in project files (`CMakeLists.txt`, `pyproject.toml`, `package.json`, ...) are updated by the release tool, as configured in `.dev-workflow/config.toml`. Do not change them by hand.
-- A release is a commit `chore(release): vX.Y.Z` on `main` plus an annotated tag. Pushing the tag lets CI build, test and publish the GitHub Release.
+- A release goes through a Pull Request like any other change ([ADR 0006](https://github.com/PawelS12/dev-workflow/blob/main/docs/adr/0006-release-through-pull-request.md)):
+  1. `dev.py release` on an up-to-date `main` creates the branch `chore/release-vX.Y.Z` with the version files, the changelog section and the removed fragments; it is merged through a PR titled `chore(release): vX.Y.Z`,
+  2. `dev.py tag` on `main` after the merge creates the annotated tag `vX.Y.Z`; pushing the tag lets CI build, test and publish the GitHub Release.
 
 ## Repository layout
 

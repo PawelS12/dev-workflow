@@ -9,7 +9,7 @@ Shared tooling and conventions for my projects: branch and commit rules, changel
 Each project should follow the same, predictable workflow without copy-pasting scripts between repositories. This repository is the single source of that workflow:
 
 - **Conventions**: branch names, commit messages, changelog fragments, versioning, rules for AI agents ([docs/workflow.md](docs/workflow.md)). Installed in every project as `.dev-workflow/workflow.md` and referenced from its `AGENTS.md` ([ADR 0004](docs/adr/0004-agent-instructions.md)).
-- **Tooling** *(planned)*: `tools/dev.py`, a small CLI (`init`, `sync`, `check`, `release`). Language-agnostic: each project describes its version files in `.dev-workflow/config.toml` ([ADR 0002](docs/adr/0002-language-agnostic.md)). The changelog is built from fragments ([ADR 0003](docs/adr/0003-changelog-from-fragments.md)).
+- **Tooling** *(in progress)*: `tools/dev.py`, a small CLI (`init`, `sync`, `check`, `release`, `tag`) with no dependencies beyond Python 3.11+. Releases go through a Pull Request ([ADR 0006](docs/adr/0006-release-through-pull-request.md)). Language-agnostic: each project describes its version files in `.dev-workflow/config.toml` ([ADR 0002](docs/adr/0002-language-agnostic.md)). The changelog is built from fragments ([ADR 0003](docs/adr/0003-changelog-from-fragments.md)).
 - **CI** *(planned)*: reusable GitHub Actions workflows consumed with a single `uses:` line, so no git submodules are needed ([ADR 0001](docs/adr/0001-no-submodules.md)).
 
 ## How it will be used in a project
@@ -39,8 +39,11 @@ Daily work and releases:
 ```bash
 python ../dev-workflow/tools/dev.py check              # branch name, commits, fragment
 python ../dev-workflow/tools/dev.py release --dry-run  # preview the next version and changelog section
-python ../dev-workflow/tools/dev.py release            # bump version files, update CHANGELOG.md, commit and tag
-git push --follow-tags                                 # publish; CI builds, tests and creates the GitHub Release
+python ../dev-workflow/tools/dev.py release            # branch chore/release-vX.Y.Z: version files, CHANGELOG.md
+git push -u origin chore/release-vX.Y.Z                # then open and merge the release Pull Request
+git switch main && git pull
+python ../dev-workflow/tools/dev.py tag                # annotated tag vX.Y.Z on the merge commit
+git push origin vX.Y.Z                                 # CI builds, tests and creates the GitHub Release
 python ../dev-workflow/tools/dev.py sync               # after updating dev-workflow: refresh managed files
 ```
 

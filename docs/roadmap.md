@@ -4,7 +4,8 @@
 
 | Where | What | Why |
 |---|---|---|
-| Local, `dev.py release` | bump version files, generate `CHANGELOG.md` from fragments, commit `chore(release): vX.Y.Z`, create an annotated tag | the changelog lands through a normal commit; CI never pushes to the protected `main` |
+| Local, `dev.py release` | compute the version, bump version files, generate `CHANGELOG.md` from fragments, commit `chore(release): vX.Y.Z` on a release branch | the release lands through a normal Pull Request; nothing bypasses the protected `main` ([ADR 0006](adr/0006-release-through-pull-request.md)) |
+| Local, `dev.py tag` | after the release PR is merged: annotated tag `vX.Y.Z` on the merge commit | the tag always points to a commit on `main` |
 | GitHub Actions, tag `v*` pushed | build and test, create the GitHub Release with notes from the changelog | a release is published only if the build passes |
 | GitHub Actions, every PR | build, tests, formatting check, branch name, PR title and fragment check | enforces [workflow.md](workflow.md) automatically |
 
@@ -13,8 +14,7 @@
 ```
 dev-workflow/
 ├── AGENTS.md, CLAUDE.md          # agent instructions for this repository (ADR 0004)
-├── cliff.toml                    # git-cliff config used for the version bump (ADR 0003)
-├── tools/dev.py                  # CLI: init | sync | check | release (Python standard library only)
+├── tools/dev.py                  # CLI: init | sync | check | release | tag (Python standard library only)
 ├── templates/                    # copied into a project by `dev.py init`
 │   ├── AGENTS.md, CLAUDE.md      # owned by the project after init
 │   ├── .dev-workflow/config.toml # per language: version files (ADR 0002)
@@ -56,18 +56,20 @@ A project using `dev-workflow`:
 - `check`: validate the current branch name, commit messages since `main`, that `feat`/`fix` branches have a fragment, and that managed files are up to date.
 - `release [--version X.Y.Z] [--dry-run]`:
   1. require a clean `main` (submodules included) in sync with `origin`,
-  2. compute the version from commits since the last tag, or take it from the argument,
-  3. update the version files listed in `.dev-workflow/config.toml` (including the version line in `README.md`, with the release date),
-  4. generate the changelog section `## [X.Y.Z] - YYYY-MM-DD` from the fragments, grouped by type,
-  5. remove consumed fragments, commit `chore(release): vX.Y.Z`, create an annotated tag,
-  6. **never push**: print `git push --follow-tags` for the user to run.
+  2. compute the version from commits and fragments since the last tag ([ADR 0003](adr/0003-changelog-from-fragments.md)), or take it from the argument,
+  3. create the branch `chore/release-vX.Y.Z`,
+  4. update the version files listed in `.dev-workflow/config.toml` (including the version line in `README.md`, with the release date),
+  5. generate the changelog section `## [X.Y.Z] - YYYY-MM-DD` from the fragments, grouped by type,
+  6. remove consumed fragments and commit `chore(release): vX.Y.Z`,
+  7. **never push**: print the commands to push the branch and open the Pull Request.
+- `tag`: on an up-to-date `main` after the release PR is merged, create the annotated tag for the newest `CHANGELOG.md` section on the merge commit, with that section as the message; print `git push origin vX.Y.Z`.
 
 ## Releasing `dev-workflow` itself
 
-Projects pin the moving major tag (`v1`). After `dev.py release` creates `vX.Y.Z` in this repository, it also prints the commands that move the major tag; the user runs them:
+Projects pin the moving major tag (`v1`). After `dev.py tag` creates `vX.Y.Z` in this repository, it also prints the commands that move the major tag (`[release] major_tag = true` in `.dev-workflow/config.toml`):
 
 ```bash
-git push --follow-tags
+git push origin vX.Y.Z
 git tag -f -a v1 -m "v1 -> vX.Y.Z" vX.Y.Z
 git push -f origin v1
 ```
@@ -79,8 +81,8 @@ Each stage is one branch and one Pull Request.
 | # | Branch | Scope | Version |
 |---|---|---|---|
 | 1 | `chore/repo-skeleton` | README, LICENSE, .gitignore, .gitattributes, `docs/workflow.md`, ADRs 0001-0004, `AGENTS.md`, `CLAUDE.md`, this roadmap | |
-| 2 | `feat/cliff-config` | `cliff.toml` for the version bump, with sample output | |
-| 3 | `feat/release-command` | `dev.py release`: config, version files, fragments, `--dry-run`, tests | |
+| 2 | `docs/merge-strategy` | merge commits instead of squash (ADR 0005) | |
+| 3 | `feat/release-command` | `dev.py release` and `dev.py tag`: version from commits and fragments, config, version files, changelog, `--dry-run`, tests; no git-cliff (ADR 0003, 0006) | |
 | 4 | `feat/check-command` | `dev.py check`, `commit-msg` hook | |
 | 5 | `ci/reusable-workflows` | `build-test`, `cmake-ci`, `pr-lint`, `release`, `self-ci` | |
 | 6 | `feat/init-command` | `templates/`, `dev.py init`, `dev.py sync`; version line in this `README.md` replaces the status note | **v1.0.0**, released with its own tooling |
