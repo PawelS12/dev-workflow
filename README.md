@@ -1,6 +1,6 @@
 # dev-workflow
 
-Shared tooling and conventions for my projects: branch and commit rules, changelog generation, versioned releases and reusable GitHub Actions workflows.
+Shared tooling and conventions for my projects: branch and commit rules, changelog generation, versioned releases, reusable GitHub Actions workflows and instructions for AI coding agents.
 
 > **Status:** work in progress. See the [roadmap](docs/roadmap.md).
 
@@ -8,33 +8,50 @@ Shared tooling and conventions for my projects: branch and commit rules, changel
 
 Each project should follow the same, predictable workflow without copy-pasting scripts between repositories. This repository is the single source of that workflow:
 
-- **Conventions**: branch names, commit messages, changelog fragments, versioning ([docs/workflow.md](docs/workflow.md)).
-- **Tooling** *(planned)*: `tools/dev.py`, a small CLI (`init`, `check`, `release`) built on [git-cliff](https://git-cliff.org).
+- **Conventions**: branch names, commit messages, changelog fragments, versioning, rules for AI agents ([docs/workflow.md](docs/workflow.md)). Installed in every project as `.dev-workflow/workflow.md` and referenced from its `AGENTS.md` ([ADR 0004](docs/adr/0004-agent-instructions.md)).
+- **Tooling** *(planned)*: `tools/dev.py`, a small CLI (`init`, `sync`, `check`, `release`). Language-agnostic: each project describes its version files in `.dev-workflow/config.toml` ([ADR 0002](docs/adr/0002-language-agnostic.md)). The changelog is built from fragments ([ADR 0003](docs/adr/0003-changelog-from-fragments.md)).
 - **CI** *(planned)*: reusable GitHub Actions workflows consumed with a single `uses:` line, so no git submodules are needed ([ADR 0001](docs/adr/0001-no-submodules.md)).
 
 ## How it will be used in a project
 
+Clone this repository once, next to your projects, and set a project up:
+
+```bash
+git clone https://github.com/PawelS12/dev-workflow.git
+cd my-project
+python ../dev-workflow/tools/dev.py init      # AGENTS.md, CLAUDE.md, .dev-workflow/, CI callers, hook
+```
+
+CI calls the shared workflows:
+
 ```yaml
-# <project>/.github/workflows/ci.yml
+# my-project/.github/workflows/ci.yml
 on: [pull_request, push]
 jobs:
   ci:
     uses: PawelS12/dev-workflow/.github/workflows/cmake-ci.yml@v1
+    with:
+      submodules: recursive
 ```
 
+Daily work and releases:
+
 ```bash
-python ../dev-workflow/tools/dev.py release --dry-run   # preview the next changelog section
-python ../dev-workflow/tools/dev.py release             # bump version, update CHANGELOG.md, commit and tag
-git push --follow-tags                                  # publish; CI creates the GitHub Release
+python ../dev-workflow/tools/dev.py check              # branch name, commits, fragment
+python ../dev-workflow/tools/dev.py release --dry-run  # preview the next version and changelog section
+python ../dev-workflow/tools/dev.py release            # bump version files, update CHANGELOG.md, commit and tag
+git push --follow-tags                                 # publish; CI builds, tests and creates the GitHub Release
+python ../dev-workflow/tools/dev.py sync               # after updating dev-workflow: refresh managed files
 ```
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [docs/workflow.md](docs/workflow.md) | Branches, commit messages, changelog fragments, versioning |
+| [docs/workflow.md](docs/workflow.md) | Branches, commit messages, changelog fragments, versioning, rules for AI agents |
 | [docs/roadmap.md](docs/roadmap.md) | Planned architecture and implementation stages |
 | [docs/adr/](docs/adr/) | Architecture Decision Records |
+| [AGENTS.md](AGENTS.md) | Instructions for AI agents working on this repository |
 
 ## License
 

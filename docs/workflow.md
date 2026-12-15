@@ -1,6 +1,8 @@
 # Workflow
 
-The conventions every project using `dev-workflow` follows.
+The conventions every project using `dev-workflow` follows. This file is written for both people and AI agents.
+
+In a project it is installed as `.dev-workflow/workflow.md` by `dev.py init` and refreshed by `dev.py sync`. Do not edit that copy; change the source in `dev-workflow` instead.
 
 ## Branches
 
@@ -11,15 +13,16 @@ The conventions every project using `dev-workflow` follows.
 
 ## Types
 
-| Type | Use for |
-|---|---|
-| `feat` | a new feature |
-| `fix` | a bug fix |
-| `refactor` | code restructuring without behaviour change |
-| `docs` | documentation only |
-| `test` | adding or improving tests |
-| `ci` | CI/CD, GitHub Actions, build and release scripts |
-| `chore` | everything else: configuration, dependencies, housekeeping |
+| Type | Use for | Changelog section |
+|---|---|---|
+| `feat` | a new feature | Added |
+| `fix` | a bug fix | Fixed |
+| `refactor` | code restructuring without behaviour change | Changed |
+| `perf` | a performance improvement | Changed |
+| `docs` | documentation only | |
+| `test` | adding or improving tests | |
+| `ci` | CI/CD, GitHub Actions, build and release scripts | |
+| `chore` | everything else: configuration, dependencies, housekeeping | |
 
 ## Commit messages
 
@@ -36,10 +39,12 @@ The conventions every project using `dev-workflow` follows.
 - English, imperative mood, lowercase, no trailing period, at most 72 characters.
 - Examples: `feat: load house layout from JSON`, `fix(pub): guard tap state with a mutex`.
 - `!` or a `BREAKING CHANGE:` footer marks an incompatible change.
+- One commit = one logical change. The body explains *why* when it is not obvious.
+- No AI attribution: no `Co-Authored-By:` trailers for AI tools, no "Generated with ..." lines, in commits or Pull Requests.
 
 ## Changelog fragments
 
-A branch with a user-visible change (`feat`, `fix`, `refactor`) adds a fragment:
+The changelog is written from fragments, not from commit titles ([ADR 0003](adr/0003-changelog-from-fragments.md)). A branch whose change matters to users of the project adds one:
 
 ```
 .changes/unreleased/<branch-name-with-slash-replaced-by-dash>.md
@@ -52,21 +57,46 @@ type: feat
 What changed and why, written for someone reading the changelog.
 ```
 
-Small changes (`chore`, typo-level `docs`) do not need a fragment.
+- Required for `feat` and `fix`. Recommended for `refactor` and `perf` when the change is noticeable (behaviour, build, dependencies, API); otherwise skip it.
+- Not needed for `docs`, `test`, `ci`, `chore`.
+- An incompatible change adds `breaking: true` to the front matter and says what users must do.
+- One branch may add several fragments if it makes several distinct changes.
 
 ## Changelog and versions
 
 - `CHANGELOG.md` lives in the repository root and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-- It is **generated at release time** from commits and fragments. Do not edit it by hand on feature branches.
+- It is **generated at release time** by `dev.py release`. Do not edit it by hand on feature branches.
 - Versions follow [Semantic Versioning](https://semver.org/): annotated tags `vX.Y.Z`.
   - `fix` bumps PATCH, `feat` bumps MINOR, a breaking change bumps MAJOR (MINOR while in `0.x`).
   - `0.x.y` during heavy changes, `1.0.0` once the project is stable.
-- The version in project files (e.g. `project(... VERSION X.Y.Z)` in CMake) is kept in sync by the release tool.
+- Version numbers in project files (`CMakeLists.txt`, `pyproject.toml`, `package.json`, ...) are updated by the release tool, as configured in `.dev-workflow/config.toml`. Do not change them by hand.
+- A release is a commit `chore(release): vX.Y.Z` on `main` plus an annotated tag. Pushing the tag lets CI build, test and publish the GitHub Release.
 
 ## Repository layout
 
 - The directory structure follows the conventions of the project's language and ecosystem.
-- Root: `README.md` (what it does, sample output, how to build, run and test), `CHANGELOG.md`, `LICENSE`.
+- Root: `README.md` (what it does, sample output, how to build, run and test), `CHANGELOG.md`, `LICENSE`, `AGENTS.md`, `CLAUDE.md`.
 - Other documentation in `docs/` as Markdown, e.g. `docs/architecture.md`.
 - Significant design decisions: `docs/adr/NNNN-title.md` (context, decision, consequences).
 - Never committed: binaries (`*.exe`, `*.o`, `*.dll`), build directories, IDE settings (`.vscode/`), generated output (except deliberate examples, e.g. `docs/examples/`), secrets.
+- Git submodules are allowed for project dependencies; CI checks them out recursively.
+
+## Secrets
+
+- Never commit passwords, tokens, API keys, private keys, certificates, `.env` files, credentials or personal data.
+- Code reads secrets from environment variables or configuration outside the repository.
+- A secret found in the code or the history is reported to the owner without printing its value.
+
+## Rules for AI agents
+
+Agents follow everything above, and additionally:
+
+1. **Never work on `main`.** Before the first change, create a branch named by the rules above.
+2. **Commit, push, tag, release and merge only when the user asks.** Approval for one push or tag does not extend to the next.
+3. **Before committing**, run `python <dev-workflow>/tools/dev.py check` when the tool is available, and the project's tests.
+4. **Add a changelog fragment** for every `feat` and `fix` branch, in the same branch.
+5. **Do not edit** `CHANGELOG.md`, version numbers in project files, or anything under `.dev-workflow/` except `config.toml`.
+6. **PR title** follows the commit format; the description says what changed, why, and how it was tested.
+7. **Record significant design decisions** as an ADR and keep `README.md` and `docs/` in sync with the code.
+8. **No secrets** in commits, files, logs or messages; mask values as `KEY=***`.
+9. After a coherent group of changes, **propose** a release version; do not create it unasked.

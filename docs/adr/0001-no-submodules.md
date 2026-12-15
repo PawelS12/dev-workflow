@@ -29,3 +29,11 @@ The obvious option is a git submodule in each project. Submodules, however:
 - This repository must stay **public**, so its workflows can be called from any repository.
 - Local releases require a local clone of `dev-workflow` and `git-cliff` (`pip install git-cliff`).
 - A breaking change in a shared workflow requires a new major tag (`v2`), and projects migrate deliberately.
+
+## Scope
+
+This decision is only about how `dev-workflow` itself reaches projects. Projects may use git submodules for their own dependencies:
+
+- the shared workflows take a `submodules` input (default `recursive`) passed to `actions/checkout`,
+- `dev.py release` treats a modified or uninitialized submodule as an unclean working tree,
+- `dev.py init` sets the input in the copied workflow callers when the project has a `.gitmodules` file.
