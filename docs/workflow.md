@@ -26,6 +26,8 @@ In a project it is installed as `.dev-workflow/workflow.md` by `dev.py init` and
 | `ci` | CI/CD, GitHub Actions, build and release scripts | |
 | `chore` | everything else: configuration, dependencies, housekeeping | |
 
+Choose the type by who notices the change, not by which files it touches. A change that users of the project notice is `feat` or `fix`, even when it is in CI files, scripts or documentation; `ci`, `docs` and `chore` are for changes that only the maintainers notice.
+
 ## Commit messages
 
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
@@ -118,3 +120,4 @@ Agents follow everything above, and additionally:
 7. **Record significant design decisions** as an ADR and keep `README.md` and `docs/` in sync with the code.
 8. **No secrets** in commits, files, logs or messages; mask values as `KEY=***`.
 9. After a coherent group of changes, **propose** a release version; do not create it unasked.
+10. **Before preparing a release**, compare the commits since the last tag with the fragments in `.changes/unreleased/`. If a change that users notice has no fragment (for example it was committed as `ci` or `docs`), add the fragment through its own Pull Request first, then release.
