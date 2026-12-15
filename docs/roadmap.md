@@ -87,8 +87,9 @@ Each stage is one branch and one Pull Request.
 | 3 | `feat/release-command` | `dev.py release` and `dev.py tag`: version from commits and fragments, config, version files, changelog, `--dry-run`, tests; no git-cliff (ADR 0003, 0006) | |
 | 4 | `feat/check-command` | `dev.py check`, `commit-msg`, `install-hook` | |
 | 5 | `ci/reusable-workflows` | `build-test`, `cmake-ci`, `pr-lint`, `release`, `self-ci`, `self-release`, [docs/ci.md](ci.md) | |
-| 6 | `feat/init-command` | `templates/`, `dev.py init`, `dev.py sync`; version line in this `README.md` replaces the status note | **v1.0.0**, released with its own tooling |
+| 6 | `feat/init-command` | `templates/` (including `docs/architecture.md` with diagram placeholders), `dev.py init`, `dev.py sync`; drop "work in progress" from the version line of this `README.md` | **v1.0.0**, released with its own tooling |
 | 7 | pilot in `smart-home-simulator` | `master` -> `main`, baseline tag `v0.1.0`, `dev.py init`, CI, then refactoring PRs | `v0.2.0` ... `v1.0.0` |
 | later | `feat/python-preset`, ... | presets and `init` detection for other languages | MINOR |
+| later | `docs/interactive-guide` | `docs/index.html`: self-contained interactive guide (clickable flow, commit graph, version calculator, commit message validator); rules embedded as JSON and tested against `dev.py`; can be served by GitHub Pages | |
 
 Existing commits in older projects do not follow Conventional Commits; only commits after the baseline tag count for the version bump, and the changelog starts with the first fragments.
