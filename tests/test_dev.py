@@ -66,6 +66,36 @@ class CommitTest(unittest.TestCase):
         for message in ("Merge pull request #3 from x/y", "Fix bug", "feat:missing space", "Feat: upper", ""):
             self.assertIsNone(dev.parse_commit(message), message)
 
+    def test_commit_problems_valid(self):
+        for message in ("feat: add login", "fix(io)!: change the format\n\nBREAKING CHANGE: x",
+                        "chore(release): v1.2.0 (#5)", "docs: explain the API\n\nWhy it matters."):
+            self.assertEqual(dev.commit_problems(message), [], message)
+
+    def test_commit_problems_invalid(self):
+        cases = {
+            "Add login": "expected '<type>",
+            "feature: add login": "unknown type 'feature'",
+            "feat: Add login": "lowercase",
+            "feat: add login.": "no period",
+            "feat: " + "x" * 70: "at most 72",
+            "feat: add login\nmore text": "second line empty",
+        }
+        for message, expected in cases.items():
+            problems = dev.commit_problems(message)
+            self.assertTrue(any(expected in problem for problem in problems), (message, problems))
+
+    def test_clean_message(self):
+        raw = "feat: add x\n\nBody.\n# Please enter the commit message\n" \
+              "# ------------------------ >8 ------------------------\ndiff --git a/x b/x\n"
+        self.assertEqual(dev.clean_message(raw), "feat: add x\n\nBody.")
+
+    def test_branch_names(self):
+        config = dev.Config()
+        for name in ("feat/json-layout", "fix/pub-data-race", "chore/release-v0.1.0", "ci/reusable-workflows"):
+            self.assertEqual(dev.branch_problems(name, config), [], name)
+        for name in ("main", "feature/x", "feat/Json", "feat/json_layout", "feat/", "json-layout", "feat/a/b"):
+            self.assertNotEqual(dev.branch_problems(name, config), [], name)
+
     def test_compute_bump(self):
         self.assertEqual(dev.compute_bump(["docs: a", "chore: b", "Initial commit"], []), dev.NONE)
         self.assertEqual(dev.compute_bump(["fix: a", "docs: b"], []), dev.PATCH)
@@ -402,6 +432,81 @@ class GitRepoTest(unittest.TestCase):
         self.merge("chore/release-v0.1.0", "Merge pull request #2 from someone/chore/release-v0.1.0")
         code, _, err = self.dev("tag", "--no-fetch")
         self.assertEqual(code, 0, err)
+
+    def test_check_valid_branch(self):
+        self.git("switch", "--quiet", "-c", "feat/json-layout")
+        fragment(self.repo / dev.FRAGMENTS_DIR, "feat-json-layout", "feat", "Load the layout from JSON.")
+        self.commit_all("feat: load the layout from json")
+        self.commit_all("test: cover the json loader")
+        code, out, err = self.dev("check")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("Commits:   2", out)
+
+    def test_check_docs_branch_needs_no_fragment(self):
+        self.git("switch", "--quiet", "-c", "docs/readme")
+        self.commit_all("docs: explain the setup")
+        code, out, err = self.dev("check")
+        self.assertEqual(code, 0, out + err)
+
+    def test_check_reports_problems(self):
+        self.git("switch", "--quiet", "-c", "feat/Bad_Name")
+        self.commit_all("Added the parser.")
+        self.commit_all("fixup! Added the parser.")
+        write(self.repo / dev.FRAGMENTS_DIR / "broken.md", "no front matter\n")
+        self.commit_all("feat: add broken fragment")
+        code, out, _ = self.dev("check")
+        self.assertEqual(code, 1)
+        for expected in ("branch 'feat/Bad_Name'", "'Added the parser.': expected", "fold it into its commit",
+                         "broken.md: expected front matter"):
+            self.assertIn(expected, out)
+
+    def test_check_requires_fragment_on_feat(self):
+        self.git("switch", "--quiet", "-c", "fix/crash")
+        self.commit_all("fix: guard against empty input")
+        code, out, _ = self.dev("check")
+        self.assertEqual(code, 1)
+        self.assertIn("needs a changelog fragment", out)
+
+    def test_check_refuses_merge_commits_on_branch(self):
+        self.git("switch", "--quiet", "-c", "docs/a")
+        self.commit_all("docs: first")
+        self.git("switch", "--quiet", "main")
+        self.commit_all("docs: on main")
+        self.git("push", "--quiet")
+        self.git("switch", "--quiet", "docs/a")
+        self.git("merge", "--quiet", "--no-ff", "-m", "Merge branch 'main' into docs/a", "main")
+        code, out, _ = self.dev("check")
+        self.assertEqual(code, 1)
+        self.assertIn("is a merge commit", out)
+
+    def test_check_on_main(self):
+        code, _, err = self.dev("check")
+        self.assertEqual(code, 1)
+        self.assertIn("create a branch", err)
+
+    def test_commit_msg_hook(self):
+        code, _, err = self.dev("install-hook")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.dev("install-hook")[1].strip()[-len("already installed."):], "already installed.")
+
+        write(self.repo / "a.txt", "a")
+        self.git("add", "a.txt")
+        rejected = subprocess.run(["git", "commit", "--quiet", "-m", "Added a file."], cwd=self.repo,
+                                  capture_output=True, text=True)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("commit message rejected", rejected.stderr)
+        self.git("commit", "--quiet", "-m", "docs: add a file")
+        self.git("commit", "--quiet", "--allow-empty", "-m", "fixup! docs: add a file")  # allowed locally
+
+    def test_install_hook_keeps_foreign_hook(self):
+        hook = self.repo / ".git" / "hooks" / "commit-msg"
+        write(hook, "#!/bin/sh\nexit 0\n")
+        code, _, err = self.dev("install-hook")
+        self.assertEqual(code, 1)
+        self.assertIn("--force", err)
+        code, _, err = self.dev("install-hook", "--force")
+        self.assertEqual(code, 0, err)
+        self.assertIn(dev.HOOK_MARKER, hook.read_text())
 
     def test_major_tag_hint(self):
         write(self.repo / dev.CONFIG_PATH, "[release]\nmajor_tag = true\n")
