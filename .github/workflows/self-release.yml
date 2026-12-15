@@ -1,0 +1,17 @@
+# Release of dev-workflow itself: run CI, then publish the GitHub Release for the pushed tag.
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  ci:
+    uses: ./.github/workflows/self-ci.yml
+
+  release:
+    needs: ci
+    uses: ./.github/workflows/release.yml

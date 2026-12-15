@@ -1,0 +1,95 @@
+# Reusable: CMake preset: configure, build, ctest on several systems; clang-format check (ADR 0002).
+#
+# Caller (in a project):
+#   on: [pull_request, push]
+#   jobs:
+#     ci:
+#       uses: PawelS12/dev-workflow/.github/workflows/cmake-ci.yml@v1
+name: cmake-ci
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: JSON list of runners.
+        type: string
+        default: '["ubuntu-latest", "windows-latest"]'
+      submodules:
+        description: "Passed to actions/checkout: false, true or recursive."
+        type: string
+        default: recursive
+      working-directory:
+        description: Directory with the top-level CMakeLists.txt.
+        type: string
+        default: .
+      build-type:
+        description: CMAKE_BUILD_TYPE and the configuration for multi-config generators.
+        type: string
+        default: Release
+      cmake-args:
+        description: Extra arguments for the configure step.
+        type: string
+        default: ""
+      clang-format:
+        description: Check formatting with clang-format when a .clang-format file exists.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: build and test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: ${{ inputs.submodules }}
+          persist-credentials: false
+
+      - name: Configure
+        env:
+          BUILD_TYPE: ${{ inputs.build-type }}
+          CMAKE_ARGS: ${{ inputs.cmake-args }}
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" $CMAKE_ARGS
+
+      - name: Build
+        run: cmake --build build --config "${{ inputs.build-type }}" --parallel
+
+      - name: Test
+        run: ctest --test-dir build --build-config "${{ inputs.build-type }}" --output-on-failure
+
+  clang-format:
+    name: clang-format
+    if: inputs.clang-format
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check formatting
+        run: |
+          if [ ! -f .clang-format ]; then
+            echo "::notice::No .clang-format file; formatting is not checked."
+            exit 0
+          fi
+          command -v clang-format >/dev/null || sudo apt-get install --yes --quiet clang-format
+          clang-format --version
+          git ls-files -z -- '*.c' '*.cc' '*.cpp' '*.cxx' '*.h' '*.hh' '*.hpp' '*.hxx' \
+            | xargs -0 --no-run-if-empty clang-format --dry-run --Werror

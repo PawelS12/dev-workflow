@@ -10,7 +10,7 @@ Each project should follow the same, predictable workflow without copy-pasting s
 
 - **Conventions**: branch names, commit messages, changelog fragments, versioning, rules for AI agents ([docs/workflow.md](docs/workflow.md)). Installed in every project as `.dev-workflow/workflow.md` and referenced from its `AGENTS.md` ([ADR 0004](docs/adr/0004-agent-instructions.md)).
 - **Tooling** *(in progress)*: `tools/dev.py`, a small CLI (`init`, `sync`, `check`, `install-hook`, `release`, `tag`) with no dependencies beyond Python 3.11+. Releases go through a Pull Request ([ADR 0006](docs/adr/0006-release-through-pull-request.md)). Language-agnostic: each project describes its version files in `.dev-workflow/config.toml` ([ADR 0002](docs/adr/0002-language-agnostic.md)). The changelog is built from fragments ([ADR 0003](docs/adr/0003-changelog-from-fragments.md)).
-- **CI** *(planned)*: reusable GitHub Actions workflows consumed with a single `uses:` line, so no git submodules are needed ([ADR 0001](docs/adr/0001-no-submodules.md)).
+- **CI**: reusable GitHub Actions workflows consumed with a single `uses:` line, so no git submodules are needed ([ADR 0001](docs/adr/0001-no-submodules.md), [docs/ci.md](docs/ci.md)).
 
 ## How it will be used in a project
 
@@ -22,16 +22,16 @@ cd my-project
 python ../dev-workflow/tools/dev.py init      # AGENTS.md, CLAUDE.md, .dev-workflow/, CI callers, hook
 ```
 
-CI calls the shared workflows:
+CI calls the shared workflows ([docs/ci.md](docs/ci.md)):
 
 ```yaml
 # my-project/.github/workflows/ci.yml
 on: [pull_request, push]
 jobs:
-  ci:
+  pr-lint:
+    uses: PawelS12/dev-workflow/.github/workflows/pr-lint.yml@v1
+  build:
     uses: PawelS12/dev-workflow/.github/workflows/cmake-ci.yml@v1
-    with:
-      submodules: recursive
 ```
 
 Daily work and releases:
@@ -53,6 +53,7 @@ python ../dev-workflow/tools/dev.py sync               # after updating dev-work
 | Document | Contents |
 |---|---|
 | [docs/workflow.md](docs/workflow.md) | Branches, commit messages, changelog fragments, versioning, rules for AI agents |
+| [docs/ci.md](docs/ci.md) | Shared CI workflows: how to call them, inputs, required checks |
 | [docs/roadmap.md](docs/roadmap.md) | Planned architecture and implementation stages |
 | [docs/adr/](docs/adr/) | Architecture Decision Records |
 | [AGENTS.md](AGENTS.md) | Instructions for AI agents working on this repository |

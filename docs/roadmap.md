@@ -28,8 +28,9 @@ dev-workflow/
 │   ├── cmake-ci.yml              # preset: CMake configure, build, ctest; clang-format check
 │   ├── pr-lint.yml               # branch name, PR title, every commit message, fragment present
 │   ├── release.yml               # build, test, notes from CHANGELOG.md, GitHub Release
-│   └── self-ci.yml               # tests of this repository
-├── tests/                        # unit tests of dev.py
+│   ├── self-ci.yml               # CI of this repository: dev.py tests, the workflows above on a fixture
+│   └── self-release.yml          # release of this repository: self-ci, then release.yml
+├── tests/                        # tests of dev.py; fixtures/ holds a minimal CMake project for CI
 └── docs/
     └── workflow.md               # installed in projects as .dev-workflow/workflow.md
 ```
@@ -85,7 +86,7 @@ Each stage is one branch and one Pull Request.
 | 2 | `docs/merge-strategy` | merge commits instead of squash (ADR 0005) | |
 | 3 | `feat/release-command` | `dev.py release` and `dev.py tag`: version from commits and fragments, config, version files, changelog, `--dry-run`, tests; no git-cliff (ADR 0003, 0006) | |
 | 4 | `feat/check-command` | `dev.py check`, `commit-msg`, `install-hook` | |
-| 5 | `ci/reusable-workflows` | `build-test`, `cmake-ci`, `pr-lint`, `release`, `self-ci` | |
+| 5 | `ci/reusable-workflows` | `build-test`, `cmake-ci`, `pr-lint`, `release`, `self-ci`, `self-release`, [docs/ci.md](ci.md) | |
 | 6 | `feat/init-command` | `templates/`, `dev.py init`, `dev.py sync`; version line in this `README.md` replaces the status note | **v1.0.0**, released with its own tooling |
 | 7 | pilot in `smart-home-simulator` | `master` -> `main`, baseline tag `v0.1.0`, `dev.py init`, CI, then refactoring PRs | `v0.2.0` ... `v1.0.0` |
 | later | `feat/python-preset`, ... | presets and `init` detection for other languages | MINOR |

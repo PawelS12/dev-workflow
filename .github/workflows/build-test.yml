@@ -1,0 +1,74 @@
+# Reusable: generic build and test for any language (ADR 0002).
+#
+# Caller (in a project):
+#   on: [pull_request, push]
+#   jobs:
+#     ci:
+#       uses: PawelS12/dev-workflow/.github/workflows/build-test.yml@v1
+#       with:
+#         os: '["ubuntu-latest", "windows-latest"]'
+#         setup-command: pip install -e .[test]
+#         test-command: pytest
+name: build-test
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: JSON list of runners.
+        type: string
+        default: '["ubuntu-latest"]'
+      submodules:
+        description: "Passed to actions/checkout: false, true or recursive."
+        type: string
+        default: recursive
+      working-directory:
+        description: Directory the commands run in.
+        type: string
+        default: .
+      setup-command:
+        description: Installs dependencies (bash). Empty to skip.
+        type: string
+        default: ""
+      build-command:
+        description: Builds the project (bash). Empty to skip.
+        type: string
+        default: ""
+      test-command:
+        description: Runs the tests (bash). Empty to skip.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: build and test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: ${{ inputs.submodules }}
+          persist-credentials: false
+
+      - name: Set up
+        if: inputs.setup-command != ''
+        run: ${{ inputs.setup-command }}
+
+      - name: Build
+        if: inputs.build-command != ''
+        run: ${{ inputs.build-command }}
+
+      - name: Test
+        if: inputs.test-command != ''
+        run: ${{ inputs.test-command }}

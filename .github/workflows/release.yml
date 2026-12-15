@@ -1,0 +1,64 @@
+# Reusable: publish the GitHub Release for a pushed tag vX.Y.Z created by `dev.py tag` (ADR 0006).
+# The notes are the changelog section stored in the annotated tag. Run it after the project's CI:
+#
+# Caller (in a project):
+#   on:
+#     push:
+#       tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+#   permissions:
+#     contents: write
+#   jobs:
+#     ci:
+#       uses: PawelS12/dev-workflow/.github/workflows/cmake-ci.yml@v1
+#     release:
+#       needs: ci
+#       uses: PawelS12/dev-workflow/.github/workflows/release.yml@v1
+name: release
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        description: The tag must point to a commit on this branch.
+        type: string
+        default: main
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # credentials stay: the annotated tag is fetched below, also in private repositories
+
+      - name: Read the release notes from the tag
+        env:
+          TAG: ${{ github.ref_name }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          # actions/checkout may store the tag as a lightweight ref; fetch the annotated tag object.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG is not a release tag vX.Y.Z"; exit 1
+          fi
+          if [ "$(git cat-file -t "$TAG")" != tag ]; then
+            echo "::error::$TAG is not an annotated tag; create it with dev.py tag"; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$TAG^{commit}" "origin/$BRANCH"; then
+            echo "::error::$TAG does not point to a commit on $BRANCH"; exit 1
+          fi
+          git tag --list --format='%(contents:body)' "$TAG" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
