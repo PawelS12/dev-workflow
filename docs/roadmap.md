@@ -39,7 +39,8 @@ A project using `dev-workflow`:
 
 ```
 <project>/
-├── AGENTS.md                     # project instructions + "Follow @.dev-workflow/workflow.md"
+├── AGENTS.md                     # project instructions, path to the dev-workflow clone, test command,
+│                                 # and "Follow @.dev-workflow/workflow.md"
 ├── CLAUDE.md                     # @AGENTS.md
 ├── .dev-workflow/
 │   ├── config.toml               # owned by the project

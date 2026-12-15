@@ -44,7 +44,7 @@ In a project it is installed as `.dev-workflow/workflow.md` by `dev.py init` and
 
 ## Changelog fragments
 
-The changelog is written from fragments, not from commit titles ([ADR 0003](adr/0003-changelog-from-fragments.md)). A branch whose change matters to users of the project adds one:
+The changelog is written from fragments, not from commit titles ([ADR 0003](https://github.com/PawelS12/dev-workflow/blob/main/docs/adr/0003-changelog-from-fragments.md)). A branch whose change matters to users of the project adds one:
 
 ```
 .changes/unreleased/<branch-name-with-slash-replaced-by-dash>.md
@@ -106,7 +106,7 @@ Agents follow everything above, and additionally:
 
 1. **Never work on `main`.** Before the first change, create a branch named by the rules above.
 2. **Commit, push, tag, release and merge only when the user asks.** Approval for one push or tag does not extend to the next.
-3. **Before committing**, run `python <dev-workflow>/tools/dev.py check` when the tool is available, and the project's tests.
+3. **Before committing**, run `dev.py check` when the tool is available, and the project's tests. The project's `AGENTS.md` says where the `dev-workflow` clone is and how to run the tests.
 4. **Add a changelog fragment** for every `feat` and `fix` branch, in the same branch.
 5. **Do not edit** `CHANGELOG.md`, version numbers in project files, or anything under `.dev-workflow/` except `config.toml`.
 6. **PR title** follows the commit format; the description says what changed, why, and how it was tested.
