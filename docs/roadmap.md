@@ -27,7 +27,7 @@ dev-workflow/
 ├── .github/workflows/            # reusable workflows (on: workflow_call)
 │   ├── build-test.yml            # generic: build-command, test-command, os, submodules
 │   ├── cmake-ci.yml              # preset: CMake configure, build, ctest; clang-format check
-│   ├── pr-lint.yml               # branch name, PR title, fragment present
+│   ├── pr-lint.yml               # branch name, PR title, every commit message, fragment present
 │   ├── release.yml               # build, test, notes from CHANGELOG.md, GitHub Release
 │   └── self-ci.yml               # tests of this repository
 ├── tests/                        # unit tests of dev.py

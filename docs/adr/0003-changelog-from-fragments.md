@@ -5,7 +5,7 @@
 
 ## Context
 
-Each change reaches `main` as one squash commit whose title follows Conventional Commits, and user-visible changes also add a changelog fragment. Generating the changelog from both would list most changes twice. Commit titles are short, technical and limited to 72 characters; fragments are written for readers of the changelog.
+Every commit on `main` follows Conventional Commits (since [ADR 0005](0005-merge-commits.md), all commits of a branch land on `main` together with a merge commit titled after the PR), and user-visible changes also add a changelog fragment. Generating the changelog from both would list most changes twice. Commit titles are short, technical and limited to 72 characters; fragments are written for readers of the changelog.
 
 ## Decision
 

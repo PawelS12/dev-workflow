@@ -9,7 +9,9 @@ In a project it is installed as `.dev-workflow/workflow.md` by `dev.py init` and
 - `main` is protected: changes land only through Pull Requests with passing CI.
 - Branch name: `<type>/<short-description>` in kebab-case, e.g. `feat/json-house-config`, `fix/pub-data-race`.
 - One branch = one coherent change.
-- Pull Requests are **squash-merged**; the PR title becomes the commit on `main`, so it must follow the commit format.
+- Pull Requests are merged with a **merge commit** ([ADR 0005](https://github.com/PawelS12/dev-workflow/blob/main/docs/adr/0005-merge-commits.md)): every commit of the branch lands on `main` unchanged, joined by a merge commit titled after the PR. Every commit and the PR title must follow the commit format.
+- Before opening a PR, clean up the branch history: fold fix-ups ("fix typo", "wip") into the commits they correct, so each remaining commit is one logical change.
+- Keep the branch up to date by rebasing on `main`, not by merging `main` into it.
 
 ## Types
 
@@ -110,7 +112,7 @@ Agents follow everything above, and additionally:
 3. **Before committing**, run `dev.py check` when the tool is available, and the project's tests. The project's `AGENTS.md` says where the `dev-workflow` clone is and how to run the tests.
 4. **Add a changelog fragment** for every `feat` and `fix` branch, in the same branch.
 5. **Do not edit** `CHANGELOG.md`, version numbers in project files, or anything under `.dev-workflow/` except `config.toml`.
-6. **PR title** follows the commit format; the description says what changed, why, and how it was tested.
+6. **Every commit** on the branch is a clean, self-contained change in the commit format, because it lands on `main` as is. **PR title** follows the commit format too; the description says what changed, why, and how it was tested.
 7. **Record significant design decisions** as an ADR and keep `README.md` and `docs/` in sync with the code.
 8. **No secrets** in commits, files, logs or messages; mask values as `KEY=***`.
 9. After a coherent group of changes, **propose** a release version; do not create it unasked.
