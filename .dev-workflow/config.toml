@@ -6,5 +6,4 @@ major_tag = true
 
 [[version_file]]
 path = "README.md"
-pattern = '\*\*Version:\*\* (\d+\.\d+\.\d+)'
-date_pattern = '\*\*Version:\*\* \d+\.\d+\.\d+ \((\d{4}-\d{2}-\d{2})\)'
+pattern = 'img\.shields\.io/badge/version-(\d+\.\d+\.\d+)-'
