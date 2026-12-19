@@ -29,12 +29,23 @@ CHANGELOG_PATH = Path("CHANGELOG.md")
 NONE, PATCH, MINOR, MAJOR = range(4)
 BUMP_NAMES = {NONE: "none", PATCH: "patch", MINOR: "minor", MAJOR: "major"}
 
-# Commit and fragment types that change the version, and their changelog sections.
-TYPE_BUMP = {"feat": MINOR, "fix": PATCH, "perf": PATCH, "refactor": PATCH}
-TYPE_SECTION = {"feat": "Added", "fix": "Fixed", "refactor": "Changed", "perf": "Changed"}
-SECTION_ORDER = ("Added", "Changed", "Fixed")
-
 COMMIT_TYPES = ("feat", "fix", "refactor", "perf", "docs", "test", "ci", "chore")
+OTHER = "other"  # changes whose title does not follow Conventional Commits
+
+# Commit and fragment types that change the version.
+TYPE_BUMP = {"feat": MINOR, "fix": PATCH, "perf": PATCH, "refactor": PATCH}
+# Changelog sections in the order they appear (ADR 0008).
+SECTION_TITLES = {
+    "feat": "Features (feat)",
+    "fix": "Fixes (fix)",
+    "perf": "Performance (perf)",
+    "refactor": "Refactoring (refactor)",
+    "docs": "Documentation (docs)",
+    "test": "Tests (test)",
+    "ci": "CI (ci)",
+    "chore": "Chores (chore)",
+    OTHER: "Other changes",
+}
 FRAGMENT_REQUIRED = ("feat", "fix")
 MAX_SUBJECT_LENGTH = 72
 BRANCH_RE = re.compile(rf"^(?P<type>{'|'.join(COMMIT_TYPES)})/[a-z0-9]+(?:[-.][a-z0-9]+)*$")
@@ -50,16 +61,20 @@ SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
 RELEASE_HEADING_RE = re.compile(r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}[ \t]*$", re.MULTILINE)
 UNRELEASED_RE = re.compile(r"^## \[Unreleased\][^\n]*\n", re.MULTILINE)
+RELEASE_SUBJECT_RE = re.compile(r"^chore\(release\): v\d+\.\d+\.\d+\b")
+PR_REF_RE = re.compile(r" \(#(\d+)\)$")
 
-CHANGELOG_HEADER = """# Changelog
-
-All notable changes to this project are documented in this file.
+CHANGELOG_INTRO = """All changes to this project: one entry per merged Pull Request, grouped by type
+([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)).
+Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+"""
+# The intro written before ADR 0008; replaced by CHANGELOG_INTRO at the next release.
+LEGACY_CHANGELOG_INTRO = """All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-## [Unreleased]
 """
+CHANGELOG_HEADER = f"# Changelog\n\n{CHANGELOG_INTRO}\n## [Unreleased]\n"
 
 
 class DevError(Exception):
@@ -184,8 +199,8 @@ def parse_fragment(path: Path) -> Fragment:
     if unknown:
         raise DevError(f"{path}: unknown front matter keys: {', '.join(sorted(unknown))}")
     kind = meta.get("type", "")
-    if kind not in TYPE_SECTION:
-        raise DevError(f"{path}: type must be one of {', '.join(TYPE_SECTION)}, got {kind!r}")
+    if kind not in COMMIT_TYPES:
+        raise DevError(f"{path}: type must be one of {', '.join(COMMIT_TYPES)}, got {kind!r}")
     breaking = meta.get("breaking", "false").lower()
     if breaking not in ("true", "false"):
         raise DevError(f"{path}: breaking must be true or false, got {breaking!r}")
@@ -210,39 +225,138 @@ def compute_bump(messages: list[str], fragments: list[Fragment]) -> int:
             continue
         bump = max(bump, MAJOR if commit.breaking else TYPE_BUMP.get(commit.type, NONE))
     for fragment in fragments:
-        bump = max(bump, MAJOR if fragment.breaking else TYPE_BUMP[fragment.type])
+        bump = max(bump, MAJOR if fragment.breaking else TYPE_BUMP.get(fragment.type, NONE))
     return bump
 
 
 # --------------------------------------------------------------------------- changelog
 
 
-def render_section(version: str, date: str, fragments: list[Fragment]) -> str:
-    lines = [f"## [{version}] - {date}", ""]
-    if not fragments:
-        lines += ["Internal changes only.", ""]
-        return "\n".join(lines)
-    by_section: dict[str, list[Fragment]] = {}
-    for fragment in sorted(fragments, key=lambda f: (not f.breaking, f.path.name)):
-        by_section.setdefault(TYPE_SECTION[fragment.type], []).append(fragment)
-    for section in SECTION_ORDER:
-        if section not in by_section:
+@dataclass(frozen=True)
+class Entry:
+    """One line of the changelog: a merged Pull Request, a direct commit or a fragment."""
+
+    type: str
+    text: str
+    breaking: bool = False
+    ref: str | None = None  # "#12" when the change came through a Pull Request
+
+
+@dataclass(frozen=True)
+class Stats:
+    pull_requests: int
+    commits: int
+    first: str | None  # date of the first commit of the release, YYYY-MM-DD
+    last: str | None
+
+
+def entry_from_title(message: str, ref: str | None) -> Entry:
+    """A changelog entry from a commit message; the PR reference is moved out of the text."""
+    subject = message.strip().splitlines()[0] if message.strip() else ""
+    commit = parse_commit(message)
+    if commit is None or commit.type not in COMMIT_TYPES:
+        return Entry(OTHER, PR_REF_RE.sub("", subject), False, ref)
+    text = PR_REF_RE.sub("", commit.description)
+    if commit.scope:
+        text = f"**{commit.scope}:** {text}"
+    return Entry(commit.type, text, commit.breaking, ref)
+
+
+def added_fragment_paths(root: Path, sha: str, parents: list[str]) -> list[str]:
+    directory = FRAGMENTS_DIR.as_posix()
+    if parents:
+        output = git(root, "diff", "--name-only", "--diff-filter=A", parents[0], sha, "--", directory)
+    else:
+        output = git(root, "show", "--name-only", "--diff-filter=A", "--format=", sha, "--", directory)
+    return [path for path in output.split() if path.endswith(".md")]
+
+
+def release_changes(root: Path, since_tag: str | None, fragments: list[Fragment]) -> tuple[list[Entry], Stats]:
+    """Entries and statistics for the changes on the main line since the previous release tag.
+
+    Every merge commit on the first-parent line is one Pull Request. Its entries are the fragments
+    it added, or its title when it added none. Release Pull Requests are left out.
+    """
+    revision = f"{since_tag}..HEAD" if since_tag else "HEAD"
+    by_path = {fragment.path.relative_to(root).as_posix(): fragment for fragment in fragments}
+    used: set[str] = set()
+    entries: list[Entry] = []
+    pull_requests = 0
+
+    log = git(root, "log", "--first-parent", "--reverse", "--format=%H%x1f%P%x1f%B%x1e", revision)
+    for record in filter(str.strip, log.split("\x1e")):
+        sha, parents_text, message = record.strip("\n").split("\x1f", 2)
+        parents = parents_text.split()
+        subject = message.strip().splitlines()[0] if message.strip() else ""
+        if RELEASE_SUBJECT_RE.match(subject):
             continue
-        lines += [f"### {section}", ""]
-        lines += [render_item(fragment) for fragment in by_section[section]]
+        if len(parents) > 1:
+            pull_requests += 1
+        match = PR_REF_RE.search(subject)
+        ref = f"#{match[1]}" if match else None
+        matched = [path for path in added_fragment_paths(root, sha, parents) if path in by_path and path not in used]
+        if matched:
+            for path in matched:
+                used.add(path)
+                fragment = by_path[path]
+                entries.append(Entry(fragment.type, fragment.text, fragment.breaking, ref))
+        else:
+            entries.append(entry_from_title(message, ref))
+    for path, fragment in by_path.items():  # fragments that no listed change added
+        if path not in used:
+            entries.append(Entry(fragment.type, fragment.text, fragment.breaking))
+
+    dates = []
+    for line in git(root, "log", "--no-merges", "--date=short", "--format=%ad%x1f%s", revision).splitlines():
+        date, _, subject = line.partition("\x1f")
+        if date and not RELEASE_SUBJECT_RE.match(subject):
+            dates.append(date)
+    stats = Stats(pull_requests, len(dates), min(dates, default=None), max(dates, default=None))
+    return entries, stats
+
+
+def plural(count: int, noun: str) -> str:
+    return f"{count} {noun}" + ("" if count == 1 else "s")
+
+
+def render_stats(stats: Stats) -> str:
+    parts = [plural(stats.pull_requests, "pull request"), plural(stats.commits, "commit")]
+    if stats.first and stats.last:
+        days = (dt.date.fromisoformat(stats.last) - dt.date.fromisoformat(stats.first)).days + 1
+        span = stats.first if stats.first == stats.last else f"{stats.first} → {stats.last}"
+        parts.append(f"{plural(days, 'day')} ({span})")
+    return "_" + " · ".join(parts) + "_"
+
+
+def render_section(version: str, date: str, entries: list[Entry], stats: Stats) -> str:
+    lines = [f"## [{version}] - {date}", "", render_stats(stats), ""]
+    if not entries:
+        lines += ["No changes recorded.", ""]
+        return "\n".join(lines)
+    by_type: dict[str, list[Entry]] = {}
+    for entry in sorted(entries, key=lambda e: not e.breaking):  # stable: breaking first, then in order
+        by_type.setdefault(entry.type, []).append(entry)
+    for kind, title in SECTION_TITLES.items():
+        if kind not in by_type:
+            continue
+        lines += [f"### {title}", ""]
+        lines += [render_entry(entry) for entry in by_type[kind]]
         lines.append("")
     return "\n".join(lines)
 
 
-def render_item(fragment: Fragment) -> str:
-    first, *rest = fragment.text.splitlines()
-    prefix = "**Breaking:** " if fragment.breaking else ""
-    return "\n".join([f"- {prefix}{first}"] + [f"  {line}" if line.strip() else "" for line in rest])
+def render_entry(entry: Entry) -> str:
+    lines = entry.text.splitlines()
+    if entry.ref:
+        lines[-1] += f" ({entry.ref})"
+    prefix = "**Breaking:** " if entry.breaking else ""
+    return "\n".join([f"- {prefix}{lines[0]}"] + [f"  {line}" if line.strip() else "" for line in lines[1:]])
 
 
 def insert_section(changelog: str | None, section: str) -> str:
     """Insert a release section below [Unreleased], creating the changelog if needed."""
     text = (changelog if changelog is not None else CHANGELOG_HEADER).replace("\r\n", "\n")
+    text = text.replace(LEGACY_CHANGELOG_INTRO, CHANGELOG_INTRO, 1)
     unreleased = UNRELEASED_RE.search(text)
     if unreleased:
         rest = text[unreleased.end():].lstrip("\n")
@@ -537,10 +651,12 @@ def cmd_release(root: Path, args: argparse.Namespace) -> int:
         raise DevError(f"tag {tag} already exists")
     date = args.date or dt.date.today().isoformat()
     branch = f"chore/release-{tag}"
-    section = render_section(version, date, fragments)
+    entries, stats = release_changes(root, previous_tag, fragments)
+    section = render_section(version, date, entries, stats)
 
     print(f"Previous release: {previous_tag or 'none'}")
-    print(f"Next release:     {tag} ({reason}, {len(messages)} commits, {len(fragments)} fragments)")
+    print(f"Next release:     {tag} ({reason}, {plural(stats.pull_requests, 'pull request')}, "
+          f"{plural(stats.commits, 'commit')}, {plural(len(fragments), 'fragment')})")
     print(f"Release branch:   {branch}")
     print(f"Version files:    {', '.join(entry['path'] for entry in config.version_files) or 'none'}")
     print()

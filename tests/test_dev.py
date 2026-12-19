@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -125,7 +126,7 @@ class FragmentTest(unittest.TestCase):
     def test_invalid(self):
         cases = {
             "no-front-matter": "Just text\n",
-            "bad-type": "---\ntype: docs\n---\nText\n",
+            "bad-type": "---\ntype: docz\n---\nText\n",
             "no-type": "---\nbreaking: true\n---\nText\n",
             "bad-breaking": "---\ntype: fix\nbreaking: yes\n---\nText\n",
             "unknown-key": "---\ntype: fix\nscope: io\n---\nText\n",
@@ -150,40 +151,70 @@ class FragmentTest(unittest.TestCase):
 
 
 class ChangelogTest(unittest.TestCase):
-    def fragments(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        d = Path(tmp.name)
-        return [
-            dev.parse_fragment(fragment(d, "fix-b", "fix", "Fixed B.")),
-            dev.parse_fragment(fragment(d, "feat-a", "feat", "Added A.\nMore about A.")),
-            dev.parse_fragment(fragment(d, "feat-z", "feat", "Removed the old API.", breaking=True)),
-            dev.parse_fragment(fragment(d, "perf-c", "perf", "Faster C.")),
-        ]
+    STATS = dev.Stats(pull_requests=4, commits=9, first="2026-12-13", last="2026-12-15")
 
     def test_render_section(self):
+        entries = [
+            dev.Entry("fix", "Fixed B.", ref="#2"),
+            dev.Entry("docs", "explain the setup", ref="#3"),
+            dev.Entry("feat", "Added A.\nMore about A.", ref="#1"),
+            dev.Entry("feat", "Removed the old API.", breaking=True, ref="#4"),
+            dev.Entry("chore", "**deps:** update the toolchain"),
+            dev.Entry(dev.OTHER, "Initial import"),
+        ]
         expected = textwrap.dedent("""\
             ## [1.2.0] - 2026-12-15
 
-            ### Added
+            _4 pull requests · 9 commits · 3 days (2026-12-13 → 2026-12-15)_
 
-            - **Breaking:** Removed the old API.
+            ### Features (feat)
+
+            - **Breaking:** Removed the old API. (#4)
             - Added A.
-              More about A.
+              More about A. (#1)
 
-            ### Changed
+            ### Fixes (fix)
 
-            - Faster C.
+            - Fixed B. (#2)
 
-            ### Fixed
+            ### Documentation (docs)
 
-            - Fixed B.
+            - explain the setup (#3)
+
+            ### Chores (chore)
+
+            - **deps:** update the toolchain
+
+            ### Other changes
+
+            - Initial import
             """)
-        self.assertEqual(dev.render_section("1.2.0", "2026-12-15", self.fragments()), expected)
+        self.assertEqual(dev.render_section("1.2.0", "2026-12-15", entries, self.STATS), expected)
 
-    def test_render_without_fragments(self):
-        self.assertEqual(dev.render_section("0.1.1", "2026-12-15", []),
-                         "## [0.1.1] - 2026-12-15\n\nInternal changes only.\n")
+    def test_render_without_changes(self):
+        self.assertEqual(dev.render_section("0.1.1", "2026-12-15", [], dev.Stats(0, 0, None, None)),
+                         "## [0.1.1] - 2026-12-15\n\n_0 pull requests · 0 commits_\n\nNo changes recorded.\n")
+
+    def test_render_stats(self):
+        self.assertEqual(dev.render_stats(dev.Stats(1, 1, "2026-12-15", "2026-12-15")),
+                         "_1 pull request · 1 commit · 1 day (2026-12-15)_")
+        self.assertEqual(dev.render_stats(dev.Stats(2, 5, "2026-11-30", "2026-12-01")),
+                         "_2 pull requests · 5 commits · 2 days (2026-11-30 → 2026-12-01)_")
+
+    def test_entry_from_title(self):
+        self.assertEqual(dev.entry_from_title("feat(io): load the layout (#12)\n\nPR body", "#12"),
+                         dev.Entry("feat", "**io:** load the layout", False, "#12"))
+        self.assertEqual(dev.entry_from_title("fix!: change the format", None),
+                         dev.Entry("fix", "change the format", True, None))
+        self.assertEqual(dev.entry_from_title("Merge pull request #7 from x/feat/y", None),
+                         dev.Entry(dev.OTHER, "Merge pull request #7 from x/feat/y", False, None))
+        self.assertEqual(dev.entry_from_title("style: reformat", None).type, dev.OTHER)
+
+    def test_legacy_intro_is_replaced(self):
+        legacy = f"# Changelog\n\n{dev.LEGACY_CHANGELOG_INTRO}\n## [Unreleased]\n\n## [0.1.0] - 2026-12-01\n\nOld.\n"
+        text = dev.insert_section(legacy, "## [0.2.0] - 2026-12-15\n\nNew.\n")
+        self.assertTrue(text.startswith(dev.CHANGELOG_HEADER))
+        self.assertNotIn("Keep a Changelog", text)
 
     def test_insert_into_new_changelog(self):
         text = dev.insert_section(None, "## [0.1.0] - 2026-12-15\n\nInternal changes only.\n")
@@ -288,22 +319,32 @@ class GitRepoTest(unittest.TestCase):
     # helpers
 
     @staticmethod
-    def run_git(cwd: Path, *args: str) -> str:
-        return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
+    def run_git(cwd: Path, *args: str, date: str | None = None) -> str:
+        env = None
+        if date:  # fixed author and committer dates, e.g. "2026-12-01T10:00:00"
+            env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
+        return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True, env=env).stdout
 
-    def git(self, *args: str) -> str:
-        return self.run_git(self.repo, *args)
+    def git(self, *args: str, date: str | None = None) -> str:
+        return self.run_git(self.repo, *args, date=date)
 
-    def commit_all(self, message: str) -> None:
+    def commit_all(self, message: str, date: str | None = None) -> None:
         self.git("add", "--all")
-        self.git("commit", "--quiet", "--allow-empty", "-m", message)
+        self.git("commit", "--quiet", "--allow-empty", "-m", message, date=date)
 
-    def feature(self, branch: str, kind: str, text: str, pr: int) -> None:
+    def feature(self, branch: str, kind: str, text: str, pr: int, date: str | None = None) -> None:
         """Simulate a merged Pull Request: branch, commit with fragment, merge commit, push."""
         self.git("switch", "--quiet", "-c", branch)
         fragment(self.repo / dev.FRAGMENTS_DIR, branch.replace("/", "-"), kind, text)
-        self.commit_all(f"{branch.split('/')[0]}: {text.lower().rstrip('.')}")
+        self.commit_all(f"{branch.split('/')[0]}: {text.lower().rstrip('.')}", date=date)
         self.merge(branch, f"{kind}: {text.lower().rstrip('.')} (#{pr})")
+
+    def pull_request(self, branch: str, title: str, commits: list[tuple[str, str]]) -> None:
+        """Simulate a merged Pull Request without a fragment: (message, date) commits, merge commit."""
+        self.git("switch", "--quiet", "-c", branch)
+        for message, date in commits:
+            self.commit_all(message, date=date)
+        self.merge(branch, title)
 
     def merge(self, branch: str, title: str) -> None:
         self.git("switch", "--quiet", "main")
@@ -343,8 +384,10 @@ class GitRepoTest(unittest.TestCase):
         self.assertIn("VERSION 0.1.0 LANGUAGES", (self.repo / "CMakeLists.txt").read_text())
         self.assertIn("**Version:** 0.1.0 (2026-12-15)", (self.repo / "README.md").read_text(encoding="utf-8"))
         changelog = (self.repo / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertIn("## [0.1.0] - 2026-12-15\n\n### Added\n\n- Load the layout from JSON.\n\n"
-                      "### Fixed\n\n- Fix a crash on empty input.\n", changelog)
+        self.assertIn("### Features (feat)\n\n- Load the layout from JSON. (#1)\n\n"
+                      "### Fixes (fix)\n\n- Fix a crash on empty input. (#2)\n\n"
+                      "### Other changes\n\n- Initial import\n", changelog)
+        self.assertRegex(changelog, r"## \[0\.1\.0\] - 2026-12-15\n\n_2 pull requests · 3 commits · 1 day \(\d{4}-\d\d-\d\d\)_\n")
         self.assertEqual(list((self.repo / dev.FRAGMENTS_DIR).glob("*.md")), [])
 
         # tag refuses before the release PR is merged
@@ -358,7 +401,7 @@ class GitRepoTest(unittest.TestCase):
         self.assertIn("git push origin v0.1.0", out)
         self.assertEqual(self.git("cat-file", "-t", "v0.1.0").strip(), "tag")  # annotated
         message = self.git("tag", "-l", "--format=%(contents)", "v0.1.0")
-        self.assertIn("### Added", message)  # markdown headings survive in the tag message
+        self.assertIn("### Features (feat)", message)  # markdown headings survive in the tag message
         self.assertEqual(self.git("rev-parse", "v0.1.0^{commit}"), self.git("rev-parse", "HEAD"))
 
         # a second tag run refuses
@@ -385,7 +428,52 @@ class GitRepoTest(unittest.TestCase):
         code, out, err = self.dev("release", "--no-fetch", "--dry-run", "--version", "1.0.0")
         self.assertEqual(code, 0, err)
         self.assertIn("v1.0.0 (set by --version", out)
-        self.assertIn("Internal changes only.", out)
+        self.assertIn("### Documentation (docs)\n\n- update readme\n", out)
+
+    def test_changelog_lists_every_pull_request(self):
+        self.commit_all("chore: before the release", date="2026-11-01T09:00:00")
+        self.git("push", "--quiet")
+        code, _, err = self.dev("release", "--no-fetch", "--version", "0.1.0", "--date", "2026-11-01")
+        self.assertEqual(code, 0, err)
+        self.merge("chore/release-v0.1.0", "chore(release): v0.1.0 (#1)")
+        self.assertEqual(self.dev("tag", "--no-fetch")[0], 0)
+
+        self.pull_request("docs/setup", "docs: explain the setup (#2)",
+                          [("docs: explain the setup", "2026-12-01T10:00:00")])
+        self.feature("feat/json-layout", "feat", "Load the layout from JSON.", 3, date="2026-12-02T10:00:00")
+        self.pull_request("fix/io", "fix(io)!: change the file format (#4)",
+                          [("fix(io)!: change the file format", "2026-12-03T10:00:00"),
+                           ("test: cover the new format", "2026-12-04T18:00:00")])
+        self.pull_request("ci/cache", "Merge pull request #5 from someone/ci/cache",
+                          [("ci: cache the build", "2026-12-04T19:00:00")])
+
+        code, _, err = self.dev("release", "--no-fetch", "--date", "2026-12-05")
+        self.assertEqual(code, 0, err)
+        changelog = (self.repo / "CHANGELOG.md").read_text(encoding="utf-8")
+        section = dev.latest_section(changelog)[1]
+        self.assertEqual(section, textwrap.dedent("""\
+            ## [0.2.0] - 2026-12-05
+
+            _4 pull requests · 5 commits · 4 days (2026-12-01 → 2026-12-04)_
+
+            ### Features (feat)
+
+            - Load the layout from JSON. (#3)
+
+            ### Fixes (fix)
+
+            - **Breaking:** **io:** change the file format (#4)
+
+            ### Documentation (docs)
+
+            - explain the setup (#2)
+
+            ### Other changes
+
+            - Merge pull request #5 from someone/ci/cache
+            """))
+        self.assertNotIn("chore(release)", section)
+        self.assertTrue(changelog.startswith(dev.CHANGELOG_HEADER))
 
     def test_refuses_dirty_tree_and_wrong_branch(self):
         self.feature("feat/a", "feat", "Add A.", 1)
