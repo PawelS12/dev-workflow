@@ -30,6 +30,7 @@ dev-workflow/
 │   ├── release.yml               # build, test, notes from CHANGELOG.md, GitHub Release
 │   ├── self-ci.yml               # CI of this repository: dev.py tests, the workflows above on a fixture
 │   └── self-release.yml          # release of this repository: self-ci, then release.yml
+├── claude-plugin/                # Claude Code plugin: skills release, adopt (ADR 0007)
 ├── tests/                        # tests of dev.py; fixtures/ holds a minimal CMake project for CI
 └── docs/
     └── workflow.md               # installed in projects as .dev-workflow/workflow.md
@@ -87,9 +88,16 @@ Each stage is one branch and one Pull Request.
 | 3 | `feat/release-command` | `dev.py release` and `dev.py tag`: version from commits and fragments, config, version files, changelog, `--dry-run`, tests; no git-cliff (ADR 0003, 0006) | |
 | 4 | `feat/check-command` | `dev.py check`, `commit-msg`, `install-hook` | |
 | 5 | `ci/reusable-workflows` | `build-test`, `cmake-ci`, `pr-lint`, `release`, `self-ci`, `self-release`, [docs/ci.md](ci.md) | |
-| 6 | `feat/init-command` | `templates/` (including `docs/architecture.md` with diagram placeholders), `dev.py init`, `dev.py sync`; drop the "work in progress" status note from this `README.md` | **v1.0.0**, released with its own tooling |
-| 7 | pilot in `smart-home-simulator` | `master` -> `main`, baseline tag `v0.1.0`, `dev.py init`, CI, then refactoring PRs | `v0.2.0` ... `v1.0.0` |
+| 6 | `feat/init-command` | `templates/` (including `docs/architecture.md` with diagram placeholders), `dev.py init`, `dev.py sync`; drop the "work in progress" status note from this `README.md` | |
+| 6b | `feat/claude-skills` | Claude Code plugin with the skills `release` and `adopt` on top of `dev.py` (ADR 0007) | **v1.0.0**, released with its own tooling, then the moving tag `v1` |
+| 7 | pilot in `smart-home-simulator` | through the `adopt` skill: `master` -> `main`, baseline tag `v0.1.0`, `dev.py init`, CI, then refactoring PRs | `v0.2.0` ... `v1.0.0` |
 | later | `feat/python-preset`, ... | presets and `init` detection for other languages | MINOR |
 | later | `docs/interactive-guide` | `docs/index.html`: self-contained interactive guide (clickable flow, commit graph, version calculator, commit message validator); rules embedded as JSON and tested against `dev.py`; can be served by GitHub Pages | |
+
+Open questions for stage 6:
+
+- `dev.py init --github`: configure the `main` ruleset, merge commits only and branch deletion through `gh`, or only print the instructions,
+- projects on `master`: `init` only warns and prints the rename commands, or renames the branch itself,
+- baseline tag for existing projects: `init` prints `git tag -a v0.1.0` for the current `main`, so the first release does not count the whole history.
 
 Existing commits in older projects do not follow Conventional Commits; only commits after the baseline tag count for the version bump, and the changelog starts with the first fragments.
