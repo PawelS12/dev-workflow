@@ -94,10 +94,10 @@ Each stage is one branch and one Pull Request.
 | later | `feat/python-preset`, ... | presets and `init` detection for other languages | MINOR |
 | later | `docs/interactive-guide` | `docs/index.html`: self-contained interactive guide (clickable flow, commit graph, version calculator, commit message validator); rules embedded as JSON and tested against `dev.py`; can be served by GitHub Pages | |
 
-Open questions for stage 6:
+Decisions for stage 6 (2026-12-19). `dev.py` changes nothing outside the repository files without an explicit decision of the user:
 
-- `dev.py init --github`: configure the `main` ruleset, merge commits only and branch deletion through `gh`, or only print the instructions,
-- projects on `master`: `init` only warns and prints the rename commands, or renames the branch itself,
-- baseline tag for existing projects: `init` prints `git tag -a v0.1.0` for the current `main`, so the first release does not count the whole history.
+- **GitHub settings:** `dev.py init --github` configures, through `gh`, merge commits only with the PR title as the merge commit title, deletion of merged branches and the `main` ruleset (PR required, no force push, no deletion). Required status checks can only be chosen after CI has run once, so a separate `dev.py github --require-checks` adds them after the first Pull Request. Without `--github`, `init` prints the steps.
+- **Projects on `master`:** `init` warns and prints the commands to rename the branch (`git branch -m`, push, `gh repo edit --default-branch main`, delete `master` on the remote); it never renames it itself.
+- **Baseline tag:** `init` reads the current version from the version files and prints `git tag -a vX.Y.Z` and `git push origin vX.Y.Z` for the current `main`. The tag goes on `main` before the adoption PR is merged, so the first release counts only the commits after it.
 
 Existing commits in older projects do not follow Conventional Commits; only commits after the baseline tag count for the version bump, and the changelog starts with the first fragments.
