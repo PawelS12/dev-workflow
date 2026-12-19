@@ -4,7 +4,7 @@
 
 | Where | What | Why |
 |---|---|---|
-| Local, `dev.py release` | compute the version, bump version files, generate `CHANGELOG.md` from fragments, commit `chore(release): vX.Y.Z` on a release branch | the release lands through a normal Pull Request; nothing bypasses the protected `main` ([ADR 0006](adr/0006-release-through-pull-request.md)) |
+| Local, `dev.py release` | compute the version, bump version files, add the `CHANGELOG.md` section, commit `chore(release): vX.Y.Z` on a release branch | the release lands through a normal Pull Request; nothing bypasses the protected `main` ([ADR 0006](adr/0006-release-through-pull-request.md)) |
 | Local, `dev.py tag` | after the release PR is merged: annotated tag `vX.Y.Z` on the merge commit | the tag always points to a commit on `main` |
 | GitHub Actions, tag `v*` pushed | build and test, create the GitHub Release with notes from the changelog | a release is published only if the build passes |
 | GitHub Actions, every PR | build, tests, formatting check, branch name, PR title and fragment check | enforces [workflow.md](workflow.md) automatically |
@@ -62,7 +62,7 @@ A project using `dev-workflow`:
   2. compute the version from commits and fragments since the last tag ([ADR 0003](adr/0003-changelog-from-fragments.md)), or take it from the argument,
   3. create the branch `chore/release-vX.Y.Z`,
   4. update the version files listed in `.dev-workflow/config.toml` (including the version badge in `README.md`),
-  5. generate the changelog section `## [X.Y.Z] - YYYY-MM-DD` from the fragments, grouped by type,
+  5. generate the changelog section `## [X.Y.Z] - YYYY-MM-DD` with the statistics line and one entry per merged Pull Request, grouped by type; fragments replace PR titles ([ADR 0008](adr/0008-changelog-lists-every-pull-request.md)),
   6. remove consumed fragments and commit `chore(release): vX.Y.Z`,
   7. **never push**: print the commands to push the branch and open the Pull Request.
 - `tag`: on an up-to-date `main` after the release PR is merged, create the annotated tag for the newest `CHANGELOG.md` section on the merge commit, with that section as the message; print `git push origin vX.Y.Z`.

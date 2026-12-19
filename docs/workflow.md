@@ -17,14 +17,14 @@ In a project it is installed as `.dev-workflow/workflow.md` by `dev.py init` and
 
 | Type | Use for | Changelog section |
 |---|---|---|
-| `feat` | a new feature | Added |
-| `fix` | a bug fix | Fixed |
-| `refactor` | code restructuring without behaviour change | Changed |
-| `perf` | a performance improvement | Changed |
-| `docs` | documentation only | |
-| `test` | adding or improving tests | |
-| `ci` | CI/CD, GitHub Actions, build and release scripts | |
-| `chore` | everything else: configuration, dependencies, housekeeping | |
+| `feat` | a new feature | Features (feat) |
+| `fix` | a bug fix | Fixes (fix) |
+| `perf` | a performance improvement | Performance (perf) |
+| `refactor` | code restructuring without behaviour change | Refactoring (refactor) |
+| `docs` | documentation only | Documentation (docs) |
+| `test` | adding or improving tests | Tests (test) |
+| `ci` | CI/CD, GitHub Actions, build and release scripts | CI (ci) |
+| `chore` | everything else: configuration, dependencies, housekeeping | Chores (chore) |
 
 Choose the type by who notices the change, not by which files it touches. A change that users of the project notice is `feat` or `fix`, even when it is in CI files, scripts or documentation; `ci`, `docs` and `chore` are for changes that only the maintainers notice.
 
@@ -49,7 +49,7 @@ Choose the type by who notices the change, not by which files it touches. A chan
 
 ## Changelog fragments
 
-The changelog is written from fragments, not from commit titles ([ADR 0003](https://github.com/PawelS12/dev-workflow/blob/main/docs/adr/0003-changelog-from-fragments.md)). A branch whose change matters to users of the project adds one:
+The changelog lists every merged Pull Request ([ADR 0008](https://github.com/PawelS12/dev-workflow/blob/main/docs/adr/0008-changelog-lists-every-pull-request.md)). By default the entry is the PR title; a fragment replaces it with a description written for readers of the changelog. A branch adds one when its change matters to users of the project:
 
 ```
 .changes/unreleased/<branch-name-with-slash-replaced-by-dash>.md
@@ -62,21 +62,29 @@ type: feat
 What changed and why, written for someone reading the changelog.
 ```
 
-- Required for `feat` and `fix`. Recommended for `refactor` and `perf` when the change is noticeable (behaviour, build, dependencies, API); otherwise skip it.
-- Not needed for `docs`, `test`, `ci`, `chore`.
+- Required for `feat` and `fix`. Recommended for `refactor` and `perf` when the change is noticeable (behaviour, build, dependencies, API).
+- Optional for `docs`, `test`, `ci`, `chore`: without a fragment the PR title is the entry.
 - An incompatible change adds `breaking: true` to the front matter and says what users must do.
 - One branch may add several fragments if it makes several distinct changes.
 
 ## Changelog and versions
 
-- `CHANGELOG.md` lives in the repository root and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+- `CHANGELOG.md` lives in the repository root.
 - It is **generated at release time** by `dev.py release`. Do not edit it by hand on feature branches.
-- Each release section has the version and the release date (ISO 8601), newest first:
+- Each release section, newest first, has the version and the release date (ISO 8601), a statistics line (merged Pull Requests, commits, days from the first to the last commit of the version) and one entry per Pull Request, grouped by type:
 
   ```markdown
   ## [1.2.0] - 2026-12-15
-  ### Added
-  - The house layout can be loaded from a JSON file.
+
+  _3 pull requests · 7 commits · 4 days (2026-12-12 → 2026-12-15)_
+
+  ### Features (feat)
+
+  - The house layout can be loaded from a JSON file. (#12)
+
+  ### Documentation (docs)
+
+  - explain the JSON format (#13)
   ```
 
 - `README.md` starts with a static badge of the version it describes, linked to the changelog and updated by the release tool like any other version file. A static badge shows the right version also on old tags, unlike a badge that asks GitHub for the newest release:
@@ -120,4 +128,4 @@ Agents follow everything above, and additionally:
 7. **Record significant design decisions** as an ADR and keep `README.md` and `docs/` in sync with the code.
 8. **No secrets** in commits, files, logs or messages; mask values as `KEY=***`.
 9. After a coherent group of changes, **propose** a release version; do not create it unasked.
-10. **Before preparing a release**, compare the commits since the last tag with the fragments in `.changes/unreleased/`. If a change that users notice has no fragment (for example it was committed as `ci` or `docs`), add the fragment through its own Pull Request first, then release.
+10. **Before preparing a release**, read the `dev.py release --dry-run` output. If a change that users notice is described only by a short PR title (for example it was merged as `ci` or `docs`), add a fragment for it through its own Pull Request first, then release.

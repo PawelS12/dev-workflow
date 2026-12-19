@@ -1,0 +1,40 @@
+# ADR 0008: The changelog lists every Pull Request, grouped by type, with release statistics
+
+- **Status:** Accepted, supersedes the changelog content part of [ADR 0003](0003-changelog-from-fragments.md)
+- **Date:** 2026-12-19
+
+## Context
+
+[ADR 0003](0003-changelog-from-fragments.md) took the changelog content only from fragments, in the Keep a Changelog sections Added, Changed and Fixed. Two releases showed the limits:
+
+- changes without a fragment (`docs`, `ci`, `chore`) were missing completely; in v0.2.0 the shared workflows, merged as `ci`, nearly left the changelog empty of its main feature,
+- the changelog did not say how much work a version contained.
+
+Since [ADR 0005](0005-merge-commits.md) every Pull Request is exactly one merge commit on the first-parent line of `main`, titled `type: description (#number)`. That is a complete and reliable list of changes.
+
+## Decision
+
+- A release section lists **every merged Pull Request** since the previous tag, one entry each, grouped in sections by type in this order: Features (feat), Fixes (fix), Performance (perf), Refactoring (refactor), Documentation (docs), Tests (test), CI (ci), Chores (chore), and Other changes for titles that do not follow Conventional Commits. Release Pull Requests (`chore(release): ...`) are left out. A commit pushed to `main` directly, such as the initial commit, is an entry of its own.
+- **Fragments stay, as the better description.** If a Pull Request added fragments, its entries are the fragment texts with their types; otherwise the entry is the PR title. Each Pull Request appears once. Fragments remain required on `feat` and `fix` branches and may be added for any type.
+- Each entry ends with the PR reference, e.g. `(#12)`. Breaking changes come first in their section and start with `**Breaking:**`.
+- Below the heading `## [X.Y.Z] - YYYY-MM-DD` a statistics line gives the number of merged Pull Requests, the number of commits (without merge and release commits) and the time of work: the days from the first to the last commit of the version, inclusive, by author date:
+
+  ```markdown
+  ## [0.2.0] - 2026-12-15
+
+  _4 pull requests · 8 commits · 3 days (2026-12-13 → 2026-12-15)_
+
+  ### Features (feat)
+
+  - `dev.py check` validates a branch before its Pull Request: ... (#6)
+  ```
+
+- The version bump is unchanged ([ADR 0003](0003-changelog-from-fragments.md)): commits and fragments, the highest bump wins.
+- The format no longer follows Keep a Changelog; the heading line stays the same, so `dev.py tag`, the tag message and the GitHub Release work as before. `dev.py release` replaces the old Keep a Changelog intro of an existing `CHANGELOG.md` with the new one; older sections are not rewritten.
+
+## Consequences
+
+- Nothing merged is missing from the changelog, whatever its type.
+- Readers see what each version contains and how long it took; the PR reference leads to the details.
+- Changelogs are longer; `docs`, `ci` and `chore` entries are short PR titles unless a fragment describes them.
+- The changelog depends on merge commits with PR titles; a squash or rebase merge would make each commit an entry.

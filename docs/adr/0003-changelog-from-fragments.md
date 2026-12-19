@@ -1,6 +1,6 @@
 # ADR 0003: Changelog content comes from fragments, versions from commits
 
-- **Status:** Accepted
+- **Status:** Accepted; the changelog content part is superseded by [ADR 0008](0008-changelog-lists-every-pull-request.md), the version bump rules still apply
 - **Date:** 2026-12-15
 
 ## Context
