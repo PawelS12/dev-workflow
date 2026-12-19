@@ -16,7 +16,7 @@ Since [ADR 0005](0005-merge-commits.md) every Pull Request is exactly one merge 
 
 - A release section lists **every merged Pull Request** since the previous tag, one entry each, grouped in sections by type in this order: Features (feat), Fixes (fix), Performance (perf), Refactoring (refactor), Documentation (docs), Tests (test), CI (ci), Chores (chore), and Other changes for titles that do not follow Conventional Commits. Release Pull Requests (`chore(release): ...`) are left out. A commit pushed to `main` directly, such as the initial commit, is an entry of its own.
 - **Fragments stay, as the better description.** If a Pull Request added fragments, its entries are the fragment texts with their types; otherwise the entry is the PR title. Each Pull Request appears once. Fragments remain required on `feat` and `fix` branches and may be added for any type.
-- Each entry ends with the PR reference, e.g. `(#12)`. Breaking changes come first in their section and start with `**Breaking:**`.
+- Each entry ends with its references: the Pull Request and the short hash of its merge commit, e.g. `(#12, 1a2b3c4)`; a commit pushed to `main` directly has only its hash. On GitHub both are Markdown links to the PR and the commit (the address comes from the `origin` remote), because GitHub does not link `#12` or a hash in Markdown files by itself; elsewhere they are plain text. The merge commit identifies the whole Pull Request: `git revert -m 1 <hash>` undoes it. Breaking changes come first in their section and start with `**Breaking:**`.
 - Below the heading `## [X.Y.Z] - YYYY-MM-DD` a statistics line gives the number of merged Pull Requests, the number of commits (without merge and release commits) and the time of work: the days from the first to the last commit of the version, inclusive, by author date:
 
   ```markdown
@@ -35,6 +35,6 @@ Since [ADR 0005](0005-merge-commits.md) every Pull Request is exactly one merge 
 ## Consequences
 
 - Nothing merged is missing from the changelog, whatever its type.
-- Readers see what each version contains and how long it took; the PR reference leads to the details.
+- Readers see what each version contains and how long it took; the PR and commit links lead to the details.
 - Changelogs are longer; `docs`, `ci` and `chore` entries are short PR titles unless a fragment describes them.
 - The changelog depends on merge commits with PR titles; a squash or rebase merge would make each commit an entry.
