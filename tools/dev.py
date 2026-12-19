@@ -19,7 +19,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 CONFIG_PATH = Path(".dev-workflow") / "config.toml"
@@ -63,6 +63,8 @@ RELEASE_HEADING_RE = re.compile(r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}[ \
 UNRELEASED_RE = re.compile(r"^## \[Unreleased\][^\n]*\n", re.MULTILINE)
 RELEASE_SUBJECT_RE = re.compile(r"^chore\(release\): v\d+\.\d+\.\d+\b")
 PR_REF_RE = re.compile(r" \(#(\d+)\)$")
+GITHUB_REMOTE_RE = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
+SHORT_SHA = 7
 
 CHANGELOG_INTRO = """All changes to this project: one entry per merged Pull Request, grouped by type
 ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)).
@@ -240,6 +242,7 @@ class Entry:
     text: str
     breaking: bool = False
     ref: str | None = None  # "#12" when the change came through a Pull Request
+    sha: str | None = None  # the merge commit of the Pull Request, or the direct commit
 
 
 @dataclass(frozen=True)
@@ -299,9 +302,9 @@ def release_changes(root: Path, since_tag: str | None, fragments: list[Fragment]
             for path in matched:
                 used.add(path)
                 fragment = by_path[path]
-                entries.append(Entry(fragment.type, fragment.text, fragment.breaking, ref))
+                entries.append(Entry(fragment.type, fragment.text, fragment.breaking, ref, sha))
         else:
-            entries.append(entry_from_title(message, ref))
+            entries.append(replace(entry_from_title(message, ref), sha=sha))
     for path, fragment in by_path.items():  # fragments that no listed change added
         if path not in used:
             entries.append(Entry(fragment.type, fragment.text, fragment.breaking))
@@ -328,7 +331,18 @@ def render_stats(stats: Stats) -> str:
     return "_" + " · ".join(parts) + "_"
 
 
-def render_section(version: str, date: str, entries: list[Entry], stats: Stats) -> str:
+def github_url(remote_url: str) -> str | None:
+    """The web address of a GitHub remote (HTTPS or SSH); None for any other host."""
+    match = GITHUB_REMOTE_RE.match(remote_url.strip())
+    return f"https://github.com/{match[1]}" if match else None
+
+
+def repository_url(root: Path, remote: str) -> str | None:
+    """The GitHub web address of the remote, used for links in the changelog; None elsewhere."""
+    return github_url(git(root, "remote", "get-url", remote, check=False))
+
+
+def render_section(version: str, date: str, entries: list[Entry], stats: Stats, base_url: str | None = None) -> str:
     lines = [f"## [{version}] - {date}", "", render_stats(stats), ""]
     if not entries:
         lines += ["No changes recorded.", ""]
@@ -340,15 +354,26 @@ def render_section(version: str, date: str, entries: list[Entry], stats: Stats) 
         if kind not in by_type:
             continue
         lines += [f"### {title}", ""]
-        lines += [render_entry(entry) for entry in by_type[kind]]
+        lines += [render_entry(entry, base_url) for entry in by_type[kind]]
         lines.append("")
     return "\n".join(lines)
 
 
-def render_entry(entry: Entry) -> str:
-    lines = entry.text.splitlines()
+def render_references(entry: Entry, base_url: str | None) -> str:
+    """'(#12, 1a2b3c4)', as links to the Pull Request and the commit when the repository is on GitHub."""
+    parts = []
     if entry.ref:
-        lines[-1] += f" ({entry.ref})"
+        number = entry.ref.lstrip("#")
+        parts.append(f"[{entry.ref}]({base_url}/pull/{number})" if base_url else entry.ref)
+    if entry.sha:
+        short = entry.sha[:SHORT_SHA]
+        parts.append(f"[{short}]({base_url}/commit/{entry.sha})" if base_url else short)
+    return f" ({', '.join(parts)})" if parts else ""
+
+
+def render_entry(entry: Entry, base_url: str | None = None) -> str:
+    lines = entry.text.splitlines()
+    lines[-1] += render_references(entry, base_url)
     prefix = "**Breaking:** " if entry.breaking else ""
     return "\n".join([f"- {prefix}{lines[0]}"] + [f"  {line}" if line.strip() else "" for line in lines[1:]])
 
@@ -652,7 +677,7 @@ def cmd_release(root: Path, args: argparse.Namespace) -> int:
     date = args.date or dt.date.today().isoformat()
     branch = f"chore/release-{tag}"
     entries, stats = release_changes(root, previous_tag, fragments)
-    section = render_section(version, date, entries, stats)
+    section = render_section(version, date, entries, stats, repository_url(root, config.remote))
 
     print(f"Previous release: {previous_tag or 'none'}")
     print(f"Next release:     {tag} ({reason}, {plural(stats.pull_requests, 'pull request')}, "

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,11 @@ def write(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(textwrap.dedent(text).lstrip("\n"), encoding="utf-8", newline="\n")
     return path
+
+
+def without_hashes(text: str) -> str:
+    """Replace short commit hashes in changelog references with SHA, for comparisons."""
+    return re.sub(r"(\(|, )[0-9a-f]{7}\)", r"\1SHA)", text)
 
 
 def fragment(directory: Path, name: str, kind: str, text: str, breaking: bool = False) -> Path:
@@ -155,11 +161,11 @@ class ChangelogTest(unittest.TestCase):
 
     def test_render_section(self):
         entries = [
-            dev.Entry("fix", "Fixed B.", ref="#2"),
-            dev.Entry("docs", "explain the setup", ref="#3"),
-            dev.Entry("feat", "Added A.\nMore about A.", ref="#1"),
-            dev.Entry("feat", "Removed the old API.", breaking=True, ref="#4"),
-            dev.Entry("chore", "**deps:** update the toolchain"),
+            dev.Entry("fix", "Fixed B.", ref="#2", sha="b" * 40),
+            dev.Entry("docs", "explain the setup", ref="#3", sha="c" * 40),
+            dev.Entry("feat", "Added A.\nMore about A.", ref="#1", sha="a" * 40),
+            dev.Entry("feat", "Removed the old API.", breaking=True, ref="#4", sha="d" * 40),
+            dev.Entry("chore", "**deps:** update the toolchain", sha="e" * 40),
             dev.Entry(dev.OTHER, "Initial import"),
         ]
         expected = textwrap.dedent("""\
@@ -169,27 +175,43 @@ class ChangelogTest(unittest.TestCase):
 
             ### Features (feat)
 
-            - **Breaking:** Removed the old API. (#4)
+            - **Breaking:** Removed the old API. (#4, ddddddd)
             - Added A.
-              More about A. (#1)
+              More about A. (#1, aaaaaaa)
 
             ### Fixes (fix)
 
-            - Fixed B. (#2)
+            - Fixed B. (#2, bbbbbbb)
 
             ### Documentation (docs)
 
-            - explain the setup (#3)
+            - explain the setup (#3, ccccccc)
 
             ### Chores (chore)
 
-            - **deps:** update the toolchain
+            - **deps:** update the toolchain (eeeeeee)
 
             ### Other changes
 
             - Initial import
             """)
         self.assertEqual(dev.render_section("1.2.0", "2026-12-15", entries, self.STATS), expected)
+
+    def test_render_links_on_github(self):
+        base = "https://github.com/owner/repo"
+        entry = dev.Entry("feat", "Add A.", ref="#12", sha="1a2b3c4" + "0" * 33)
+        self.assertEqual(dev.render_entry(entry, base),
+                         f"- Add A. ([#12]({base}/pull/12), [1a2b3c4]({base}/commit/1a2b3c4{'0' * 33}))")
+        self.assertEqual(dev.render_entry(dev.Entry("chore", "initial commit", sha="f" * 40), base),
+                         f"- initial commit ([fffffff]({base}/commit/{'f' * 40}))")
+        self.assertEqual(dev.render_entry(dev.Entry("feat", "From a fragment.")), "- From a fragment.")
+
+    def test_github_url(self):
+        for remote in ("https://github.com/owner/repo.git", "https://github.com/owner/repo",
+                       "git@github.com:owner/repo.git", "ssh://git@github.com/owner/repo.git"):
+            self.assertEqual(dev.github_url(remote), "https://github.com/owner/repo", remote)
+        for remote in ("https://gitlab.com/owner/repo.git", "C:/repos/origin.git", ""):
+            self.assertIsNone(dev.github_url(remote), remote)
 
     def test_render_without_changes(self):
         self.assertEqual(dev.render_section("0.1.1", "2026-12-15", [], dev.Stats(0, 0, None, None)),
@@ -384,9 +406,11 @@ class GitRepoTest(unittest.TestCase):
         self.assertIn("VERSION 0.1.0 LANGUAGES", (self.repo / "CMakeLists.txt").read_text())
         self.assertIn("**Version:** 0.1.0 (2026-12-15)", (self.repo / "README.md").read_text(encoding="utf-8"))
         changelog = (self.repo / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertIn("### Features (feat)\n\n- Load the layout from JSON. (#1)\n\n"
-                      "### Fixes (fix)\n\n- Fix a crash on empty input. (#2)\n\n"
-                      "### Other changes\n\n- Initial import\n", changelog)
+        self.assertIn("### Features (feat)\n\n- Load the layout from JSON. (#1, SHA)\n\n"
+                      "### Fixes (fix)\n\n- Fix a crash on empty input. (#2, SHA)\n\n"
+                      "### Other changes\n\n- Initial import (SHA)\n", without_hashes(changelog))
+        merge = self.git("log", "--merges", "--format=%h", "--abbrev=7", "--grep=#1)").strip()
+        self.assertIn(f"(#1, {merge})", changelog)
         self.assertRegex(changelog, r"## \[0\.1\.0\] - 2026-12-15\n\n_2 pull requests · 3 commits · 1 day \(\d{4}-\d\d-\d\d\)_\n")
         self.assertEqual(list((self.repo / dev.FRAGMENTS_DIR).glob("*.md")), [])
 
@@ -428,7 +452,7 @@ class GitRepoTest(unittest.TestCase):
         code, out, err = self.dev("release", "--no-fetch", "--dry-run", "--version", "1.0.0")
         self.assertEqual(code, 0, err)
         self.assertIn("v1.0.0 (set by --version", out)
-        self.assertIn("### Documentation (docs)\n\n- update readme\n", out)
+        self.assertIn("### Documentation (docs)\n\n- update readme (SHA)\n", without_hashes(out))
 
     def test_changelog_lists_every_pull_request(self):
         self.commit_all("chore: before the release", date="2026-11-01T09:00:00")
@@ -450,7 +474,7 @@ class GitRepoTest(unittest.TestCase):
         code, _, err = self.dev("release", "--no-fetch", "--date", "2026-12-05")
         self.assertEqual(code, 0, err)
         changelog = (self.repo / "CHANGELOG.md").read_text(encoding="utf-8")
-        section = dev.latest_section(changelog)[1]
+        section = without_hashes(dev.latest_section(changelog)[1])
         self.assertEqual(section, textwrap.dedent("""\
             ## [0.2.0] - 2026-12-05
 
@@ -458,19 +482,19 @@ class GitRepoTest(unittest.TestCase):
 
             ### Features (feat)
 
-            - Load the layout from JSON. (#3)
+            - Load the layout from JSON. (#3, SHA)
 
             ### Fixes (fix)
 
-            - **Breaking:** **io:** change the file format (#4)
+            - **Breaking:** **io:** change the file format (#4, SHA)
 
             ### Documentation (docs)
 
-            - explain the setup (#2)
+            - explain the setup (#2, SHA)
 
             ### Other changes
 
-            - Merge pull request #5 from someone/ci/cache
+            - Merge pull request #5 from someone/ci/cache (SHA)
             """))
         self.assertNotIn("chore(release)", section)
         self.assertTrue(changelog.startswith(dev.CHANGELOG_HEADER))

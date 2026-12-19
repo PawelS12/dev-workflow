@@ -80,12 +80,14 @@ What changed and why, written for someone reading the changelog.
 
   ### Features (feat)
 
-  - The house layout can be loaded from a JSON file. (#12)
+  - The house layout can be loaded from a JSON file. (#12, 1a2b3c4)
 
   ### Documentation (docs)
 
-  - explain the JSON format (#13)
+  - explain the JSON format (#13, 5d6e7f8)
   ```
+
+  Each entry ends with its Pull Request and the hash of its merge commit (only the hash for a commit pushed directly), as links on GitHub.
 
 - `README.md` starts with a static badge of the version it describes, linked to the changelog and updated by the release tool like any other version file. A static badge shows the right version also on old tags, unlike a badge that asks GitHub for the newest release:
 
