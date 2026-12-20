@@ -632,5 +632,230 @@ class GitRepoTest(unittest.TestCase):
         self.assertIn("git push -f origin v1", out)
 
 
+class InitTest(unittest.TestCase):
+    """dev.py init and sync on a temporary project."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name) / "demo"
+        self.make_repo("main")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def make_repo(self, branch: str) -> None:
+        subprocess.run(["git", "init", "--quiet", f"--initial-branch={branch}", str(self.repo)], check=True)
+        for key, value in (("user.name", "Test"), ("user.email", "test@example.invalid"),
+                           ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
+            self.git("config", key, value)
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.repo, check=True, capture_output=True, text=True).stdout
+
+    def commit_all(self, message: str) -> None:
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--allow-empty", "-m", message)
+
+    def cmake_project(self, version: str) -> None:
+        write(self.repo / "CMakeLists.txt", f"""
+            cmake_minimum_required(VERSION 3.20)
+            project(Demo VERSION {version} LANGUAGES CXX)
+            """)
+        self.commit_all("Initial import")
+
+    def dev(self, *args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = dev.main(["-C", str(self.repo), *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def read(self, relative: str) -> str:
+        return (self.repo / relative).read_text(encoding="utf-8")
+
+    # tests
+
+    def test_list_presets(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(dev.main(["init", "--list"]), 0)
+        self.assertIn("cpp", out.getvalue())
+        self.assertIn("generic", out.getvalue())
+
+    def test_init_cpp_project(self):
+        self.cmake_project("1.2.0")
+        code, out, err = self.dev("init")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Preset:       cpp, detected from CMakeLists.txt", out)
+
+        for path in ("AGENTS.md", "CLAUDE.md", "README.md", ".gitignore", ".gitattributes", ".editorconfig",
+                     ".clang-format", ".dev-workflow/config.toml", ".dev-workflow/workflow.md",
+                     ".changes/unreleased/.gitkeep", ".github/pull_request_template.md",
+                     ".github/workflows/ci.yml", ".github/workflows/pr-lint.yml", ".github/workflows/release.yml",
+                     "docs/adr/0000-template.md", "docs/architecture.md"):
+            self.assertTrue((self.repo / path).is_file(), path)
+        installed = [path for path in self.repo.rglob("*") if ".git" not in path.relative_to(self.repo).parts[:1]]
+        self.assertFalse([path for path in installed if path.name.startswith("dot-") or path.name == "preset.toml"])
+        for path in installed:
+            if path.is_file():
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?<!\$)\{\{", path)
+
+        self.assertEqual(self.read("CLAUDE.md"), "@AGENTS.md\n")
+        self.assertIn("ctest --test-dir build", self.read("AGENTS.md"))
+        self.assertIn("badge/version-1.2.0-blue", self.read("README.md"))
+        self.assertEqual(self.read(".dev-workflow/workflow.md"),
+                         dev.read_text(dev.WORKFLOW_SOURCE))
+        ref = re.search(r"pr-lint\.yml@(\S+)", self.read(".github/workflows/pr-lint.yml"))[1]
+        self.assertIn(f"dev-workflow-ref: {ref}", self.read(".github/workflows/pr-lint.yml"))
+        self.assertIn(f"cmake-ci.yml@{ref}", self.read(".github/workflows/ci.yml"))
+        self.assertIn(f"release.yml@{ref}", self.read(".github/workflows/release.yml"))
+        self.assertIn(dev.HOOK_MARKER, self.read(".git/hooks/commit-msg"))
+
+        # ready for 'release': every version file has exactly one version
+        self.assertEqual(dev.project_version(self.repo, dev.load_config(self.repo).version_files), ("1.2.0", []))
+        self.assertIn('git tag -a v1.2.0 -m "v1.2.0: baseline before dev-workflow" main', out)
+        self.assertIn(f"git switch -c {dev.ADOPT_BRANCH}", out)
+
+    def test_init_keeps_existing_files_and_can_run_again(self):
+        self.cmake_project("1.2.0")
+        write(self.repo / "AGENTS.md", "# Our own instructions\n")
+        code, out, err = self.dev("init")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.read("AGENTS.md"), "# Our own instructions\n")
+        self.assertIn("keep    AGENTS.md", out)
+        self.assertIn("--- AGENTS.md (yours, kept)", out)
+
+        code, out, err = self.dev("init")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("create  ", out)
+        self.assertIn("same    CLAUDE.md", out)
+
+    def test_init_updates_the_managed_workflow(self):
+        write(self.repo / dev.MANAGED_WORKFLOW, "old rules\n")
+        code, out, err = self.dev("init")
+        self.assertEqual(code, 0, err)
+        self.assertIn("update  .dev-workflow/workflow.md", out)
+        self.assertEqual(self.read(".dev-workflow/workflow.md"), dev.read_text(dev.WORKFLOW_SOURCE))
+
+    def test_init_without_a_matching_preset_uses_generic(self):
+        code, out, err = self.dev("init")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Preset:       generic", out)
+        self.assertIn("no preset matches the project", out)
+        self.assertIn("build-test.yml@", self.read(".github/workflows/ci.yml"))
+        self.assertNotIn("CMakeLists", self.read(".dev-workflow/config.toml"))
+        self.assertIn("Set setup-command, build-command and test-command", out)
+        self.assertNotIn("Baseline tag", out)  # no commits yet
+
+    def test_given_preset_wins_with_a_warning(self):
+        self.cmake_project("1.2.0")
+        code, out, err = self.dev("init", "generic", "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Preset:       generic, given", out)
+        self.assertIn("suggest the preset cpp", out)
+
+        self.git("rm", "--quiet", "CMakeLists.txt")
+        code, out, err = self.dev("init", "cpp", "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("expects CMakeLists.txt", out)
+
+        code, _, err = self.dev("init", "cobol")
+        self.assertEqual(code, 1)
+        self.assertIn("unknown preset 'cobol'", err)
+
+    def test_dry_run_writes_nothing(self):
+        self.cmake_project("1.2.0")
+        code, out, err = self.dev("init", "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("dry run: nothing is written", out)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertFalse((self.repo / ".git" / "hooks" / "commit-msg").exists())
+
+    def test_master_branch_and_short_version(self):
+        self.tmp.cleanup()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name) / "demo"
+        self.make_repo("master")
+        self.cmake_project("1.0")
+        code, out, err = self.dev("init")
+        self.assertEqual(code, 0, err)
+        self.assertIn("git branch -m master main", out)
+        self.assertIn("CMakeLists.txt: no X.Y.Z version", out)
+        self.assertIn("No version found and no release tag", out)
+
+    def test_existing_readme_without_badge(self):
+        self.cmake_project("1.2.0")
+        write(self.repo / "README.md", "# Demo\n")
+        code, out, err = self.dev("init", "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("README.md: no version badge", out)
+
+    def test_refuses_dev_workflow_itself(self):
+        code, _, err = self.dev_in(dev.DEV_ROOT, "init", "--dry-run")
+        self.assertEqual(code, 1)
+        self.assertIn("dev-workflow itself", err)
+
+    def dev_in(self, directory: Path, *args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = dev.main(["-C", str(directory), *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_sync(self):
+        code, _, err = self.dev("sync")
+        self.assertEqual(code, 1)
+        self.assertIn("'init' first", err)
+
+        self.assertEqual(self.dev("init")[0], 0)
+        self.assertEqual(self.dev("sync", "--check")[0], 0)
+        write(self.repo / dev.MANAGED_WORKFLOW, "old rules\n")
+        code, out, _ = self.dev("sync", "--check")
+        self.assertEqual(code, 1)
+        self.assertIn("-old rules", out)
+        self.assertEqual(self.read(".dev-workflow/workflow.md"), "old rules\n")
+
+        code, out, err = self.dev("sync")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.read(".dev-workflow/workflow.md"), dev.read_text(dev.WORKFLOW_SOURCE))
+        self.assertIn("is up to date", self.dev("sync")[1])
+
+
+class TemplateTest(unittest.TestCase):
+    def test_every_preset_renders(self):
+        values = {key: "x" for key in ("project", "version", "ref", "dev_py", "build_command", "test_command",
+                                       "preset")}
+        for preset in dev.load_presets().values():
+            files = dev.template_files(preset)
+            for required in (dev.CONFIG_PATH, Path(".github/workflows/ci.yml"), Path("AGENTS.md")):
+                self.assertIn(required, files, preset.name)
+            for relative, source in files.items():
+                text = dev.render(dev.read_text(source), values, str(source))
+                self.assertNotRegex(text, r"(?<!\$)\{\{", (preset.name, relative))
+            dev.parse_config(dev.read_text(files[dev.CONFIG_PATH]))
+            for path in preset.notes:
+                self.assertIn(Path(path), files, (preset.name, path))
+
+    def test_render(self):
+        self.assertEqual(dev.render("a {{name}} ${{ github.ref }}", {"name": "b"}, "t"), "a b ${{ github.ref }}")
+        with self.assertRaises(dev.DevError):
+            dev.render("{{unknown}}", {}, "t")
+
+    def test_install_path(self):
+        self.assertEqual(dev.install_path(Path("dot-gitignore")), Path(".gitignore"))
+        self.assertEqual(dev.install_path(Path(".github/workflows/ci.yml")), Path(".github/workflows/ci.yml"))
+        self.assertEqual(dev.install_path(Path("docs/dot-x/dot-y")), Path("docs/.x/.y"))
+
+    def test_dev_py_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "dev-workflow").mkdir()
+            (base / "demo").mkdir()
+            self.assertEqual(dev.dev_py_command(base / "demo", base / "dev-workflow"),
+                             ("../dev-workflow/tools/dev.py", None))
+            (base / "elsewhere" / "demo").mkdir(parents=True)
+            command, warning = dev.dev_py_command(base / "elsewhere" / "demo", base / "dev-workflow")
+            self.assertTrue(command.endswith("dev-workflow/tools/dev.py"))
+            self.assertIn("not cloned next to the project", warning)
+
+
 if __name__ == "__main__":
     unittest.main()
