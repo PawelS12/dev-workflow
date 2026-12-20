@@ -1,0 +1,13 @@
+{
+  "name": "dev-workflow",
+  "version": "0.4.0",
+  "description": "Skills that run dev-workflow step by step: release a project, adopt dev-workflow in a project.",
+  "author": {
+    "name": "PawelS12",
+    "url": "https://github.com/PawelS12"
+  },
+  "homepage": "https://github.com/PawelS12/dev-workflow",
+  "repository": "https://github.com/PawelS12/dev-workflow",
+  "license": "MIT",
+  "keywords": ["git", "workflow", "release", "changelog", "semver", "github-actions"]
+}
