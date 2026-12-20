@@ -4,6 +4,7 @@
 Commands:
   init          set a project up: templates of a language preset, .dev-workflow/, the hook
   sync          refresh the managed .dev-workflow/workflow.md from this clone
+  github        apply the repository settings and the ruleset of the main branch through gh
   check         validate the current branch: name, commit messages, changelog fragments
   commit-msg    validate a commit message file (used by the commit-msg hook)
   install-hook  install the commit-msg hook in the current repository
@@ -18,8 +19,10 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import difflib
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -924,6 +927,14 @@ def cmd_init(root: Path, args: argparse.Namespace) -> int:
             cmd_install_hook(root, argparse.Namespace(force=False))
         except DevError as error:
             warnings.append(f"{error}; the commit-msg hook is not installed")
+    github_done = False
+    if args.github:
+        print()
+        try:
+            apply_github(root, config, dry_run=args.dry_run)
+            github_done = not args.dry_run
+        except DevError as error:
+            warnings.append(f"GitHub settings not applied: {error}")
 
     notes = [preset.notes[path.as_posix()] for path in to_write if path.as_posix() in preset.notes]
     for title, lines in (("Warnings", warnings), ("Notes", notes)):
@@ -942,11 +953,11 @@ def cmd_init(root: Path, args: argparse.Namespace) -> int:
     print("  fill in AGENTS.md, README.md and docs/architecture.md, and review the files listed above")
     print(f"  python {dev_py} check")
     print("  git add --all && git commit -m \"chore: adopt dev-workflow\"")
+    if not github_done:
+        print(f"  python {dev_py} github                  # merge commits only, ruleset for {config.branch}")
     print(f"  git push -u {config.remote} {branch if branch not in (config.branch, 'master') else ADOPT_BRANCH}"
-          ", then open and merge the Pull Request")
-    print("  on GitHub: allow merge commits only, titled after the Pull Request; delete merged branches;")
-    print(f"  a ruleset for {config.branch} (require a Pull Request, block force pushes and deletion);")
-    print("  after the first CI run, require its checks (docs/ci.md in dev-workflow)")
+          " and open the Pull Request")
+    print(f"  python {dev_py} github --require-checks # when CI has finished on it; then merge it")
     return 0
 
 
@@ -970,6 +981,172 @@ def cmd_sync(root: Path, args: argparse.Namespace) -> int:
     write_text(target, source)
     print(f"\nUpdated {name} to dev-workflow {version}.")
     print("Commit it on a branch, e.g. docs/sync-dev-workflow: 'docs: sync the dev-workflow rules'.")
+    return 0
+
+
+# --------------------------------------------------------------------------- GitHub settings (gh)
+
+
+GITHUB_SETTINGS = {  # merge commits only, titled after the Pull Request (ADR 0005); delete merged branches
+    "allow_merge_commit": True,
+    "allow_squash_merge": False,
+    "allow_rebase_merge": False,
+    "merge_commit_title": "PR_TITLE",
+    "merge_commit_message": "PR_BODY",
+    "delete_branch_on_merge": True,
+}
+PULL_REQUEST_DEFAULTS = {
+    "required_approving_review_count": 0,
+    "dismiss_stale_reviews_on_push": False,
+    "require_code_owner_review": False,
+    "require_last_push_approval": False,
+    "required_review_thread_resolution": False,
+}
+IGNORED_CONCLUSIONS = ("skipped", "neutral")  # jobs that did not run for a Pull Request, e.g. release jobs
+
+
+def gh_api(method: str, endpoint: str, body: dict | None = None):
+    """Call the GitHub REST API through the GitHub CLI, which holds the credentials."""
+    if shutil.which("gh") is None:
+        raise DevError("GitHub CLI 'gh' not found; install it from https://cli.github.com and run 'gh auth login'")
+    command = ["gh", "api", "--method", method, "-H", "Accept: application/vnd.github+json", endpoint]
+    if body is not None:
+        command += ["--input", "-"]
+    result = subprocess.run(command, input=None if body is None else json.dumps(body), capture_output=True,
+                            text=True, encoding="utf-8", errors="replace")
+    if result.returncode != 0:
+        raise DevError(f"gh api {method} {endpoint} failed: {(result.stderr or result.stdout).strip()}")
+    return json.loads(result.stdout) if result.stdout.strip() else None
+
+
+def github_repository(root: Path, config: Config) -> str:
+    """owner/name of the GitHub repository behind the remote."""
+    url = git(root, "remote", "get-url", config.remote, check=False).strip()
+    if not url:
+        raise DevError(f"no remote {config.remote!r}; create the GitHub repository first, "
+                       "e.g. gh repo create --source . --push")
+    match = GITHUB_REMOTE_RE.match(url)
+    if not match:
+        raise DevError(f"remote {config.remote!r} does not point to a github.com repository")
+    return match[1]
+
+
+def required_checks(repository: str, number: int | None) -> tuple[int, list[dict]]:
+    """The checks that ran on a Pull Request (the newest by default), as ruleset entries."""
+    if number is None:
+        pulls = gh_api("GET", f"repos/{repository}/pulls?state=all&sort=created&direction=desc&per_page=1")
+        if not pulls:
+            raise DevError("no Pull Request yet: open one, let CI run, then run 'github --require-checks' again")
+        pull = pulls[0]
+    else:
+        pull = gh_api("GET", f"repos/{repository}/pulls/{number}")
+    number = pull["number"]
+    runs = gh_api("GET", f"repos/{repository}/commits/{pull['head']['sha']}/check-runs?per_page=100")["check_runs"]
+    pending = sorted(run["name"] for run in runs if run["status"] != "completed")
+    if pending:
+        raise DevError(f"CI is still running on #{number} ({', '.join(pending)}); run this again when it is done")
+    checks = {}
+    for run in runs:
+        if run["conclusion"] not in IGNORED_CONCLUSIONS:
+            checks.setdefault(run["name"], run["app"]["id"])
+    if not checks:
+        raise DevError(f"no checks ran on #{number}; is CI set up (.github/workflows/)?")
+    return number, [{"context": name, "integration_id": app} for name, app in sorted(checks.items())]
+
+
+def ruleset_body(name: str, existing: dict | None, checks: list[dict] | None) -> dict:
+    """The ruleset of the main branch: the rules dev-workflow needs, on top of what the project already has.
+
+    Existing rules and pull request parameters (e.g. required approvals) are kept; only the merge method is
+    set. Required status checks are replaced only when `checks` is given.
+    """
+    existing = existing or {}
+    rules = {rule["type"]: rule for rule in existing.get("rules", [])}
+    pull_request = {**PULL_REQUEST_DEFAULTS, **rules.get("pull_request", {}).get("parameters", {}),
+                    "allowed_merge_methods": ["merge"]}
+    rules["deletion"] = {"type": "deletion"}
+    rules["non_fast_forward"] = {"type": "non_fast_forward"}
+    rules["pull_request"] = {"type": "pull_request", "parameters": pull_request}
+    if checks is not None:
+        rules["required_status_checks"] = {"type": "required_status_checks", "parameters": {
+            "strict_required_status_checks_policy": True,
+            "do_not_enforce_on_create": False,
+            "required_status_checks": checks,
+        }}
+    return {
+        "name": name,
+        "target": "branch",
+        "enforcement": "active",
+        "bypass_actors": existing.get("bypass_actors", []),
+        "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+        "rules": sorted(rules.values(), key=lambda rule: rule["type"]),
+    }
+
+
+def same_ruleset(existing: dict, body: dict) -> bool:
+    def normal(ruleset: dict) -> str:
+        subset = {key: ruleset.get(key) for key in body}
+        rules = []
+        for rule in sorted(ruleset.get("rules", []), key=lambda rule: rule["type"]):
+            parameters = rule.get("parameters", {})
+            if "required_status_checks" in parameters:  # the order of the checks does not matter
+                checks = sorted(parameters["required_status_checks"], key=lambda check: check["context"])
+                rule = {**rule, "parameters": {**parameters, "required_status_checks": checks}}
+            rules.append(rule)
+        subset["rules"] = rules
+        return json.dumps(subset, sort_keys=True)
+    return normal(existing) == normal(body)
+
+
+def apply_github(root: Path, config: Config, require_checks: bool = False, number: int | None = None,
+                 dry_run: bool = False) -> dict:
+    """Apply the repository settings and the ruleset; return the ruleset as applied."""
+    repository = github_repository(root, config)
+    info = gh_api("GET", f"repos/{repository}")
+    if info.get("default_branch") != config.branch:
+        raise DevError(f"the default branch of {repository} is {info.get('default_branch')!r}, "
+                       f"not {config.branch!r}; rename it first (dev.py init prints the commands)")
+    changes = {key: value for key, value in GITHUB_SETTINGS.items() if info.get(key) != value}
+
+    name = f"protect-{config.branch}"
+    summary = next((ruleset for ruleset in gh_api("GET", f"repos/{repository}/rulesets?per_page=100") or []
+                    if ruleset.get("name") == name and ruleset.get("source_type", "Repository") == "Repository"), None)
+    existing = gh_api("GET", f"repos/{repository}/rulesets/{summary['id']}") if summary else None
+    checks = None
+    if require_checks:
+        source, checks = required_checks(repository, number)
+    body = ruleset_body(name, existing, checks)
+    unchanged = existing is not None and same_ruleset(existing, body)
+
+    print(f"Repository: {repository} (default branch {config.branch})")
+    print("Settings:   " + ("up to date" if not changes else "set " + ", ".join(
+        f"{key} = {json.dumps(value)}" for key, value in changes.items())))
+    action = "up to date" if unchanged else f"update #{existing['id']}" if existing else "create"
+    print(f"Ruleset:    {name} for the default branch: {action}")
+    print("            " + ", ".join(rule["type"] for rule in body["rules"])
+          + " (merge commits only)")
+    if checks is not None:
+        print(f"Required checks, from #{source} (up to date with {config.branch} before merging):")
+        print("\n".join(f"  - {check['context']}" for check in checks))
+    if dry_run:
+        print("Dry run: nothing changed on GitHub.")
+        return body
+    if changes:
+        gh_api("PATCH", f"repos/{repository}", changes)
+    if existing and not unchanged:
+        gh_api("PUT", f"repos/{repository}/rulesets/{existing['id']}", body)
+    elif not existing:
+        gh_api("POST", f"repos/{repository}/rulesets", body)
+    print("GitHub settings applied." if changes or not unchanged else "Nothing to change on GitHub.")
+    return body
+
+
+def cmd_github(root: Path, args: argparse.Namespace) -> int:
+    if args.pr is not None and not args.require_checks:
+        raise DevError("--pr selects where the required checks come from; use it with --require-checks")
+    body = apply_github(root, load_config(root), args.require_checks, args.pr, args.dry_run)
+    if not any(rule["type"] == "required_status_checks" for rule in body["rules"]):
+        print(f"After the first CI run on a Pull Request: python {Path(__file__).as_posix()} github --require-checks")
     return 0
 
 
@@ -1101,11 +1278,19 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("preset", nargs="?", help="language preset, e.g. cpp (default: detected, else generic)")
     init.add_argument("--list", action="store_true", help="list the presets and exit")
     init.add_argument("--dry-run", action="store_true", help="show what init would do without writing anything")
+    init.add_argument("--github", action="store_true", help="also apply the GitHub settings, as the github command")
     init.set_defaults(handler=cmd_init)
 
     sync = commands.add_parser("sync", help="refresh .dev-workflow/workflow.md from this clone")
     sync.add_argument("--check", action="store_true", help="only report whether it is up to date (exit 1 if not)")
     sync.set_defaults(handler=cmd_sync)
+
+    github = commands.add_parser("github", help="apply the repository settings and the main ruleset through gh")
+    github.add_argument("--require-checks", action="store_true",
+                        help="also require the checks that ran on the newest Pull Request")
+    github.add_argument("--pr", type=int, metavar="NUMBER", help="take the checks from this Pull Request")
+    github.add_argument("--dry-run", action="store_true", help="show the changes without applying them")
+    github.set_defaults(handler=cmd_github)
 
     check = commands.add_parser("check", help="validate the current branch before a Pull Request")
     check.add_argument("--base", help="compare with this ref (default: origin/main, or main)")
