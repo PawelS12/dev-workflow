@@ -2,6 +2,17 @@
 
 Reusable GitHub Actions workflows in [.github/workflows/](../.github/workflows/). A project calls them from thin workflow files of its own; `dev.py init` will create these callers ([roadmap](roadmap.md)). Pin the major tag (`@v1`) to receive compatible fixes automatically ([ADR 0001](adr/0001-no-submodules.md)).
 
+## Before v1
+
+The major tag `v1` is created with release 1.0.0 ([roadmap](roadmap.md)). Until then pin an exact version in every `uses:` line, e.g. `@v0.3.0`, and pass the same ref to `pr-lint.yml`, whose `dev-workflow-ref` defaults to `v1`:
+
+```yaml
+  pr-lint:
+    uses: PawelS12/dev-workflow/.github/workflows/pr-lint.yml@v0.3.0
+    with:
+      dev-workflow-ref: v0.3.0
+```
+
 ## Workflows
 
 | Workflow | Runs | Purpose |
