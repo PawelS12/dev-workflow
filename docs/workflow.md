@@ -89,6 +89,8 @@ What changed and why, written for someone reading the changelog.
 
   Each entry ends with its Pull Request and the hash of its merge commit (only the hash for a commit pushed directly), as links on GitHub.
 
+  A major release (`X.0.0` from `1.0.0` on) adds a second statistics line for the whole series it completes: everything since the previous major release, or since the start for `1.0.0`, e.g. `_Since 1.0.0: 24 pull requests · 61 commits · 90 days (...)_`.
+
 - `README.md` starts with a static badge of the version it describes, linked to the changelog and updated by the release tool like any other version file. A static badge shows the right version also on old tags, unlike a badge that asks GitHub for the newest release:
 
   ```markdown
