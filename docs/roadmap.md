@@ -72,6 +72,7 @@ A project using `dev-workflow`:
   5. generate the changelog section `## [X.Y.Z] - YYYY-MM-DD` with the statistics line and one entry per merged Pull Request, grouped by type; fragments replace PR titles ([ADR 0008](adr/0008-changelog-lists-every-pull-request.md)),
   6. remove consumed fragments and commit `chore(release): vX.Y.Z`,
   7. **never push**: print the commands to push the branch and open the Pull Request.
+- `github [--require-checks [--pr N]] [--dry-run]`: through `gh`, merge commits only titled after the Pull Request, deletion of merged branches and the ruleset `protect-<branch>` for the default branch, keeping the project's other rules; with `--require-checks` the checks that ran on the newest Pull Request become required ([ADR 0010](adr/0010-github-settings-through-gh.md)).
 - `tag`: on an up-to-date `main` after the release PR is merged, create the annotated tag for the newest `CHANGELOG.md` section on the merge commit, with that section as the message; print `git push origin vX.Y.Z`.
 
 ## Releasing `dev-workflow` itself
