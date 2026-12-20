@@ -1,0 +1,8 @@
+# Preset for C++ projects built with CMake (see templates/README.md).
+description = "C++ with CMake: cmake-ci (build, ctest, clang-format), version in project(... VERSION)"
+detect = ["CMakeLists.txt"]
+build_command = "cmake -S . -B build && cmake --build build"
+test_command = "ctest --test-dir build --output-on-failure"
+
+[notes]
+".clang-format" = "CI now checks the formatting of C/C++ files: run clang-format -i on the sources, adjust .clang-format, or pass 'clang-format: false' to cmake-ci in ci.yml."

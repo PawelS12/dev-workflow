@@ -17,17 +17,19 @@ dev-workflow/
 ├── tools/dev.py                  # CLI: init | sync | check | commit-msg | install-hook | release | tag
 ├── templates/                    # copied into a project by `dev.py init`
 │   ├── common/                   # the same for every language
-│   │   ├── AGENTS.md, CLAUDE.md  # owned by the project after init
+│   ├── README.md                 # template format, how to add a preset (ADR 0009)
+│   ├── common/                   # the same for every language
+│   │   ├── AGENTS.md, CLAUDE.md, README.md  # owned by the project after init
 │   │   ├── .github/pull_request_template.md
-│   │   ├── .github/workflows/{pr-lint,release}.yml  # thin callers of the reusable workflows
+│   │   ├── .github/workflows/{pr-lint,release}.yml  # thin callers; release.yml calls the project's ci.yml
 │   │   ├── .changes/unreleased/.gitkeep
 │   │   ├── docs/adr/0000-template.md, docs/architecture.md
-│   │   └── .editorconfig, .gitattributes
+│   │   └── dot-editorconfig, dot-gitattributes      # installed as .editorconfig, .gitattributes
 │   └── presets/<name>/           # one directory per language (cpp), plus generic
-│       ├── preset.toml           # detection (e.g. CMakeLists.txt), test command for AGENTS.md
+│       ├── preset.toml           # description, detection (e.g. CMakeLists.txt), commands for AGENTS.md, notes
 │       ├── .dev-workflow/config.toml  # version files of the language (ADR 0002)
 │       ├── .github/workflows/ci.yml   # cmake-ci.yml for cpp, build-test.yml with placeholder commands for generic
-│       └── .gitignore, .clang-format (cpp)
+│       └── dot-gitignore, dot-clang-format (cpp)
 ├── .github/workflows/            # reusable workflows (on: workflow_call)
 │   ├── build-test.yml            # generic: build-command, test-command, os, submodules
 │   ├── cmake-ci.yml              # preset: CMake configure, build, ctest; clang-format check
@@ -57,8 +59,8 @@ A project using `dev-workflow`:
 
 ## `dev.py`
 
-- `init [PRESET] [--list]`: choose the language preset (given, or detected from files such as `CMakeLists.txt`; a given preset wins, with a warning if the files suggest another), copy `common/` and the preset (never overwrite, show differences), install `.dev-workflow/workflow.md`, run `install-hook`, create `.changes/unreleased/`. If no preset is given or detected, it uses `generic` and prints what to fill in (build and test commands, version files) and that a preset for the language is the better choice. `--list` prints the presets.
-- `sync`: refresh the managed files (`.dev-workflow/workflow.md`) to the version of the local clone; show what changed.
+- `init [PRESET] [--list] [--dry-run]`: choose the language preset (given, or detected from files such as `CMakeLists.txt`; a given preset wins, with a warning if the files suggest another), copy `common/` and the preset (never overwrite, show differences), install `.dev-workflow/workflow.md`, run `install-hook`, create `.changes/unreleased/`. If no preset is given or detected, it uses `generic` and prints what to fill in (build and test commands, version files) and that a preset for the language is the better choice. `--list` prints the presets.
+- `sync [--check]`: refresh the managed files (`.dev-workflow/workflow.md`) to the version of the local clone; show what changed. `--check` only reports and exits with 1 when out of date.
 - `check [--base REF] [--branch NAME]`: validate the branch name, every commit since `main` (format, length, no merge or fix-up commits), that `feat`/`fix` branches add a fragment and that all fragments parse; later also that managed files are up to date.
 - `commit-msg FILE`: validate one commit message; called by the hook.
 - `install-hook [--force]`: write `.git/hooks/commit-msg`, which calls `commit-msg` with the absolute paths of the current Python and `dev.py`; never replaces a foreign hook without `--force`.
@@ -93,9 +95,9 @@ Each stage is one branch and one Pull Request.
 | 3 | `feat/release-command` | `dev.py release` and `dev.py tag`: version from commits and fragments, config, version files, changelog, `--dry-run`, tests; no git-cliff (ADR 0003, 0006) | |
 | 4 | `feat/check-command` | `dev.py check`, `commit-msg`, `install-hook` | |
 | 5 | `ci/reusable-workflows` | `build-test`, `cmake-ci`, `pr-lint`, `release`, `self-ci`, `self-release`, [docs/ci.md](ci.md) | |
-| 6 | `feat/init-command` | `templates/common/` (including `docs/architecture.md` with diagram placeholders) and the presets `cpp` and `generic`, `dev.py init`, `dev.py sync`; drop the "work in progress" status note from this `README.md` | |
+| 6 | `feat/init-command` | `templates/common/` (including `docs/architecture.md` with diagram placeholders) and the presets `cpp` and `generic`, `dev.py init`, `dev.py sync` ([ADR 0009](adr/0009-project-templates-and-presets.md)) | |
 | 6a | `feat/github-settings` | `dev.py init --github` and `dev.py github --require-checks`: repository settings and the `main` ruleset through `gh` | |
-| 6b | `feat/claude-skills` | Claude Code plugin with the skills `release` and `adopt` on top of `dev.py` (ADR 0007) | **v1.0.0**, released with its own tooling, then the moving tag `v1` |
+| 6b | `feat/claude-skills` | Claude Code plugin with the skills `release` and `adopt` on top of `dev.py` (ADR 0007) | **v1.0.0**, released with its own tooling, then the moving tag `v1`; drop the "work in progress" status note from `README.md` |
 | 7 | pilot in `smart-home-simulator` | through the `adopt` skill: `master` -> `main`, baseline tag `v0.1.0`, `dev.py init`, CI, then refactoring PRs | `v0.2.0` ... `v1.0.0` |
 | later | `feat/<language>-preset`, e.g. `feat/typescript-preset` | a preset for a new language, added before the first project in that language is created | MINOR |
 | later | `docs/interactive-guide` | `docs/index.html`: self-contained interactive guide (clickable flow, commit graph, version calculator, commit message validator); rules embedded as JSON and tested against `dev.py`; can be served by GitHub Pages | |

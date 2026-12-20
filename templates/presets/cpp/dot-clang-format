@@ -1,0 +1,4 @@
+# Formatting checked by dev-workflow's cmake-ci. Adjust it to the style of the project.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100

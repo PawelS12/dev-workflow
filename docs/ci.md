@@ -1,10 +1,10 @@
 # Shared CI workflows
 
-Reusable GitHub Actions workflows in [.github/workflows/](../.github/workflows/). A project calls them from thin workflow files of its own; `dev.py init` will create these callers ([roadmap](roadmap.md)). Pin the major tag (`@v1`) to receive compatible fixes automatically ([ADR 0001](adr/0001-no-submodules.md)).
+Reusable GitHub Actions workflows in [.github/workflows/](../.github/workflows/). A project calls them from thin workflow files of its own, which `dev.py init` creates from the [templates](../templates/). Pin the major tag (`@v1`) to receive compatible fixes automatically ([ADR 0001](adr/0001-no-submodules.md)).
 
 ## Before v1
 
-The major tag `v1` is created with release 1.0.0 ([roadmap](roadmap.md)). Until then pin an exact version in every `uses:` line, e.g. `@v0.3.0`, and pass the same ref to `pr-lint.yml`, whose `dev-workflow-ref` defaults to `v1`:
+The major tag `v1` is created with release 1.0.0 ([roadmap](roadmap.md)). Until then pin an exact version in every `uses:` line, e.g. `@v0.3.0`, and pass the same ref to `pr-lint.yml`, whose `dev-workflow-ref` defaults to `v1`. `dev.py init` does this for you, with the version of your clone:
 
 ```yaml
   pr-lint:
@@ -24,7 +24,25 @@ The major tag `v1` is created with release 1.0.0 ([roadmap](roadmap.md)). Until 
 
 ## Callers in a project
 
-`.github/workflows/ci.yml`: build, test and lint every Pull Request and every push to `main`:
+`dev.py init` creates three callers (shown here with `@v1`):
+
+`.github/workflows/pr-lint.yml`: branch, commits, fragment and title of every Pull Request, again when the title is edited:
+
+```yaml
+name: pr-lint
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+permissions:
+  contents: read
+jobs:
+  pr-lint:
+    uses: PawelS12/dev-workflow/.github/workflows/pr-lint.yml@v1
+    with:
+      dev-workflow-ref: v1
+```
+
+`.github/workflows/ci.yml`, from the language preset: build and test every Pull Request and every push to `main`; `release.yml` calls it too:
 
 ```yaml
 name: ci
@@ -32,16 +50,15 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 permissions:
   contents: read
 jobs:
-  pr-lint:
-    uses: PawelS12/dev-workflow/.github/workflows/pr-lint.yml@v1
   build:
     uses: PawelS12/dev-workflow/.github/workflows/cmake-ci.yml@v1
 ```
 
-`.github/workflows/release.yml`: on a release tag, build and test again, then publish:
+`.github/workflows/release.yml`: on a release tag, run the project's CI again, then publish:
 
 ```yaml
 name: release
@@ -51,14 +68,14 @@ on:
 permissions:
   contents: write
 jobs:
-  build:
-    uses: PawelS12/dev-workflow/.github/workflows/cmake-ci.yml@v1
+  ci:
+    uses: ./.github/workflows/ci.yml
   release:
-    needs: build
+    needs: ci
     uses: PawelS12/dev-workflow/.github/workflows/release.yml@v1
 ```
 
-For another language, replace `cmake-ci.yml` with `build-test.yml` and its commands, e.g. for Python:
+For a language without a preset (`generic`), `ci.yml` calls `build-test.yml` with your own commands, e.g. for Python:
 
 ```yaml
   build:

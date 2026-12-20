@@ -1,0 +1,15 @@
+# Branch name, every commit message, changelog fragment and PR title (dev-workflow pr-lint).
+name: pr-lint
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]  # edited: check the title again after a change
+
+permissions:
+  contents: read
+
+jobs:
+  pr-lint:
+    uses: PawelS12/dev-workflow/.github/workflows/pr-lint.yml@{{ref}}
+    with:
+      dev-workflow-ref: {{ref}}  # keep equal to the ref in `uses:`

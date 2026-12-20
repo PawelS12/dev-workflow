@@ -2,6 +2,8 @@
 """dev-workflow command line tool.
 
 Commands:
+  init          set a project up: templates of a language preset, .dev-workflow/, the hook
+  sync          refresh the managed .dev-workflow/workflow.md from this clone
   check         validate the current branch: name, commit messages, changelog fragments
   commit-msg    validate a commit message file (used by the commit-msg hook)
   install-hook  install the commit-msg hook in the current repository
@@ -15,6 +17,8 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import difflib
+import os
 import re
 import subprocess
 import sys
@@ -25,6 +29,16 @@ from pathlib import Path
 CONFIG_PATH = Path(".dev-workflow") / "config.toml"
 FRAGMENTS_DIR = Path(".changes") / "unreleased"
 CHANGELOG_PATH = Path("CHANGELOG.md")
+MANAGED_WORKFLOW = Path(".dev-workflow") / "workflow.md"
+
+DEV_ROOT = Path(__file__).resolve().parent.parent  # the dev-workflow clone this script belongs to
+TEMPLATES_DIR = DEV_ROOT / "templates"
+WORKFLOW_SOURCE = DEV_ROOT / "docs" / "workflow.md"
+DEFAULT_PRESET = "generic"
+PRESET_FILE = "preset.toml"
+DOT_PREFIX = "dot-"  # template names installed with a leading dot, e.g. dot-gitignore -> .gitignore
+TEMPLATE_VAR_RE = re.compile(r"(?<!\$)\{\{([a-z_]+)\}\}")  # {{name}}, not GitHub's ${{ ... }}
+ADOPT_BRANCH = "chore/adopt-dev-workflow"
 
 NONE, PATCH, MINOR, MAJOR = range(4)
 BUMP_NAMES = {NONE: "none", PATCH: "patch", MINOR: "minor", MAJOR: "major"}
@@ -451,8 +465,12 @@ def load_config(root: Path) -> Config:
     path = root / CONFIG_PATH
     if not path.is_file():
         return Config()
+    return parse_config(path.read_text(encoding="utf-8"))
+
+
+def parse_config(text: str) -> Config:
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise DevError(f"{CONFIG_PATH.as_posix()}: {error}") from error
     release = data.get("release", {})
@@ -492,7 +510,7 @@ def repo_root(start: Path) -> Path:
         ["git", "rev-parse", "--show-toplevel"], cwd=start, capture_output=True, text=True
     )
     if result.returncode != 0:
-        raise DevError(f"{start} is not inside a git repository")
+        raise DevError(f"{start} is not inside a git repository (for a new project: git init -b main)")
     return Path(result.stdout.strip())
 
 
@@ -647,6 +665,314 @@ def cmd_install_hook(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- templates: init, sync
+
+
+@dataclass
+class Preset:
+    name: str
+    path: Path
+    description: str = ""
+    detect: list[str] = field(default_factory=list)
+    build_command: str = ""
+    test_command: str = ""
+    notes: dict[str, str] = field(default_factory=dict)  # installed path -> note printed when created
+
+
+def load_presets(templates: Path = TEMPLATES_DIR) -> dict[str, Preset]:
+    directory = templates / "presets"
+    if not directory.is_dir():
+        raise DevError(f"{directory} not found; is this a complete dev-workflow clone?")
+    presets = {}
+    for path in sorted(p for p in directory.iterdir() if (p / PRESET_FILE).is_file()):
+        where = f"templates/presets/{path.name}/{PRESET_FILE}"
+        try:
+            data = tomllib.loads((path / PRESET_FILE).read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as error:
+            raise DevError(f"{where}: {error}") from error
+        presets[path.name] = Preset(
+            name=path.name,
+            path=path,
+            description=data.get("description", ""),
+            detect=list(data.get("detect", [])),
+            build_command=data.get("build_command", ""),
+            test_command=data.get("test_command", ""),
+            notes=dict(data.get("notes", {})),
+        )
+    if DEFAULT_PRESET not in presets:
+        raise DevError(f"templates/presets/{DEFAULT_PRESET}/{PRESET_FILE} not found")
+    return presets
+
+
+def detected_presets(root: Path, presets: dict[str, Preset]) -> list[str]:
+    return [name for name, preset in presets.items()
+            if any(next(root.glob(pattern), None) for pattern in preset.detect)]
+
+
+def choose_preset(root: Path, presets: dict[str, Preset], requested: str | None) -> tuple[Preset, str, list[str]]:
+    """The preset to use, how it was chosen, and warnings. A given preset wins over detection."""
+    detected = detected_presets(root, presets)
+    if requested:
+        if requested not in presets:
+            raise DevError(f"unknown preset {requested!r}; available: {', '.join(presets)} (dev.py init --list)")
+        preset = presets[requested]
+        warnings = []
+        if detected and requested not in detected:
+            warnings.append(f"the project files suggest the preset {' or '.join(detected)}, not {requested!r}")
+        elif preset.detect and requested not in detected:
+            warnings.append(f"preset {requested!r} expects {' or '.join(preset.detect)}, which the project does not have")
+        return preset, "given", warnings
+    if len(detected) > 1:
+        raise DevError(f"the project matches several presets ({', '.join(detected)}); choose one: init <preset>")
+    if detected:
+        preset = presets[detected[0]]
+        return preset, f"detected from {' / '.join(preset.detect)}", []
+    return presets[DEFAULT_PRESET], "no other preset matches", [
+        f"no preset matches the project, so it gets {DEFAULT_PRESET!r}; "
+        "adding a preset for its language to dev-workflow is the better choice"]
+
+
+def install_path(relative: Path) -> Path:
+    """Where a template file goes in the project: dot-gitignore -> .gitignore."""
+    return Path(*(("." + part[len(DOT_PREFIX):]) if part.startswith(DOT_PREFIX) else part
+                  for part in relative.parts))
+
+
+def template_files(preset: Preset) -> dict[Path, Path]:
+    """Installed path (relative to the project) -> template file. Preset files replace common ones."""
+    files = {}
+    for base in (preset.path.parent.parent / "common", preset.path):
+        for path in sorted(base.rglob("*")):
+            relative = path.relative_to(base)
+            if path.is_file() and relative != Path(PRESET_FILE):
+                files[install_path(relative)] = path
+    return files
+
+
+def render(text: str, values: dict[str, str], where: str) -> str:
+    def replace_variable(match: re.Match) -> str:
+        if match[1] not in values:
+            raise DevError(f"{where}: unknown template variable {match[0]}")
+        return values[match[1]]
+    return TEMPLATE_VAR_RE.sub(replace_variable, text)
+
+
+def read_text(path: Path) -> str:
+    """File content with LF line endings; a Windows checkout may have CRLF."""
+    return path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+
+
+def write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
+        file.write(text)
+
+
+def describe(dev_root: Path = DEV_ROOT) -> str:
+    """Version of the dev-workflow clone, e.g. v0.3.0 or v0.3.0-4-g1a2b3c4."""
+    return git(dev_root, "describe", "--tags", "--match", "v[0-9]*", "--always", check=False).strip() or "unknown"
+
+
+def workflow_ref(dev_root: Path = DEV_ROOT) -> tuple[str, str | None]:
+    """The dev-workflow ref that a project's workflows pin (v1 from 1.0.0, the exact tag before), and a warning."""
+    tag = git(dev_root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*", check=False).strip()
+    match = TAG_RE.match(tag)
+    if not match:
+        return "v1", ("the version of this dev-workflow clone is unknown (no tags: git fetch --tags), "
+                      "so the workflows pin v1")
+    major = parse_version(match[1])[0]
+    return (f"v{major}" if major >= 1 else tag), None
+
+
+def dev_py_command(root: Path, dev_root: Path = DEV_ROOT) -> tuple[str, str | None]:
+    """How the project calls dev.py: relative when dev-workflow is cloned next to it, and a warning otherwise."""
+    if dev_root.resolve().parent == root.resolve().parent:
+        return f"../{dev_root.name}/tools/dev.py", None
+    script = (dev_root / "tools" / "dev.py").resolve().as_posix()
+    return script, (f"dev-workflow is not cloned next to the project, so AGENTS.md uses the absolute path {script}; "
+                    "clone it next to the project for a path that works on every machine")
+
+
+def project_version(root: Path, entries: list[dict], planned: dict[Path, str] | None = None
+                    ) -> tuple[str | None, list[str]]:
+    """The version in the first version file that has one, and the problems that would stop 'release'.
+
+    `planned` holds the content of files that init is about to create, by path relative to the project.
+    """
+    planned = planned or {}
+    version, problems = None, []
+    for entry in entries:
+        relative = Path(entry["path"])
+        if relative in planned:
+            text = planned[relative]
+        elif (root / relative).is_file():
+            text = read_text(root / relative)
+        else:
+            problems.append(f"{entry['path']}: version file not found")
+            continue
+        matches = list(re.compile(entry["pattern"], re.MULTILINE).finditer(text))
+        if len(matches) == 1:
+            version = version or matches[0][1]
+        elif matches:
+            problems.append(f"{entry['path']}: the version pattern {entry['pattern']} matched {len(matches)} times, "
+                            f"expected once; make it more specific in {CONFIG_PATH.as_posix()}")
+        elif "shields\\.io/badge/version" in entry["pattern"]:
+            problems.append(f"{entry['path']}: no version badge; add it below the title: "
+                            "[![version](https://img.shields.io/badge/version-X.Y.Z-blue)](CHANGELOG.md)")
+        else:
+            problems.append(f"{entry['path']}: no X.Y.Z version where the pattern {entry['pattern']} expects it; "
+                            f"write it as X.Y.Z (e.g. 1.0 -> 1.0.0), or change the pattern in {CONFIG_PATH.as_posix()}")
+    return version, problems
+
+
+def master_warning(root: Path, config: Config) -> str | None:
+    names = set(git(root, "branch", "--list", "--format=%(refname:short)").split())
+    names.add(git(root, "branch", "--show-current").strip())
+    if "master" not in names or config.branch in names:
+        return None
+    return (f"the branch is 'master', dev-workflow expects {config.branch!r}; rename it (init does not):\n"
+            f"      git branch -m master {config.branch}\n"
+            f"      git push -u {config.remote} {config.branch}\n"
+            f"      gh repo edit --default-branch {config.branch}\n"
+            f"      git push {config.remote} --delete master")
+
+
+def baseline_hint(root: Path, version: str | None, config: Config) -> list[str]:
+    """Commands for the baseline tag of a project with history and no release tag yet."""
+    if not git(root, "rev-parse", "--verify", "--quiet", "HEAD", check=False).strip() or latest_tag(root)[0]:
+        return []
+    if not version or version == "0.0.0":
+        return ["No version found and no release tag: the first release would count the whole history.",
+                "Set the version in the version files and tag that commit, e.g. git tag -a v0.1.0 -m 'v0.1.0' "
+                f"{config.branch}"]
+    tag = f"v{version}"
+    return [f"The project is at {version}. Tag {config.branch} before the adoption Pull Request is merged,",
+            "so that the first release counts only the changes after it:",
+            f"  git tag -a {tag} -m \"{tag}: baseline before dev-workflow\" {config.branch}",
+            f"  git push {config.remote} {tag}"]
+
+
+def list_presets() -> int:
+    presets = load_presets()
+    width = max(map(len, presets))
+    print("Presets (dev.py init [PRESET]):")
+    for name, preset in presets.items():
+        how = (f"detected by {', '.join(preset.detect)}" if preset.detect
+               else "used when no other preset matches" if name == DEFAULT_PRESET else "never detected")
+        print(f"  {name:<{width}}  {preset.description} ({how})")
+    return 0
+
+
+def cmd_init(root: Path, args: argparse.Namespace) -> int:
+    if root.resolve() == DEV_ROOT:
+        raise DevError("this is dev-workflow itself; run init in a project")
+    presets = load_presets()
+    preset, chosen, warnings = choose_preset(root, presets, args.preset)
+    files = template_files(preset)
+
+    config_exists = (root / CONFIG_PATH).is_file()
+    config = load_config(root) if config_exists else parse_config(read_text(files[CONFIG_PATH]))
+    version, _ = project_version(root, config.version_files)
+    ref, ref_warning = workflow_ref()
+    dev_py, path_warning = dev_py_command(root)
+    values = {"project": root.name, "version": version or "0.0.0", "ref": ref, "dev_py": dev_py,
+              "build_command": preset.build_command, "test_command": preset.test_command, "preset": preset.name}
+    planned = {relative: render(read_text(source), values, source.relative_to(DEV_ROOT).as_posix())
+               for relative, source in files.items()}
+    planned[MANAGED_WORKFLOW] = read_text(WORKFLOW_SOURCE)
+
+    rows, kept, to_write = [], [], {}
+    for relative in sorted(planned, key=lambda path: path.as_posix()):
+        target = root / relative
+        if not target.exists():
+            status = "create"
+            to_write[relative] = planned[relative]
+        elif target.is_file() and read_text(target) == planned[relative]:
+            status = "same"
+        elif relative == MANAGED_WORKFLOW:
+            status = "update"
+            to_write[relative] = planned[relative]
+        else:
+            status = "keep"
+            kept.append(relative)
+        rows.append((status, relative))
+
+    _, version_problems = project_version(root, config.version_files, to_write)
+    warnings += [warning for warning in (ref_warning, path_warning, master_warning(root, config)) if warning]
+    warnings += version_problems
+
+    print(f"Project:      {root.name} ({root.as_posix()})")
+    print(f"Preset:       {preset.name}, {chosen}: {preset.description}")
+    print(f"dev-workflow: {describe()}; the workflows pin @{ref}")
+    print(f"Version:      {version or 'none found'}")
+    print("\nFiles:" + (" (dry run: nothing is written)" if args.dry_run else ""))
+    for status, relative in rows:
+        suffix = "  (exists and differs from the template, see below)" if status == "keep" else ""
+        print(f"  {status:<6}  {relative.as_posix()}{suffix}")
+
+    for relative in kept:
+        print()
+        sys.stdout.writelines(line if line.endswith("\n") else line + "\n" for line in difflib.unified_diff(
+            read_text(root / relative).splitlines(keepends=True), planned[relative].splitlines(keepends=True),
+            f"{relative.as_posix()} (yours, kept)", f"{relative.as_posix()} (template)"))
+
+    if not args.dry_run:
+        print()
+        for relative, text in to_write.items():
+            write_text(root / relative, text)
+        try:
+            cmd_install_hook(root, argparse.Namespace(force=False))
+        except DevError as error:
+            warnings.append(f"{error}; the commit-msg hook is not installed")
+
+    notes = [preset.notes[path.as_posix()] for path in to_write if path.as_posix() in preset.notes]
+    for title, lines in (("Warnings", warnings), ("Notes", notes)):
+        if lines:
+            print(f"\n{title}:")
+            print("\n".join(f"  - {line}" for line in lines))
+    baseline = baseline_hint(root, version, config)
+    if baseline:
+        print("\nBaseline tag:")
+        print("\n".join(f"  {line}" for line in baseline))
+
+    branch = git(root, "branch", "--show-current").strip()
+    print("\nNext steps:")
+    if branch in (config.branch, "master"):
+        print(f"  git switch -c {ADOPT_BRANCH}")
+    print("  fill in AGENTS.md, README.md and docs/architecture.md, and review the files listed above")
+    print(f"  python {dev_py} check")
+    print("  git add --all && git commit -m \"chore: adopt dev-workflow\"")
+    print(f"  git push -u {config.remote} {branch if branch not in (config.branch, 'master') else ADOPT_BRANCH}"
+          ", then open and merge the Pull Request")
+    print("  on GitHub: allow merge commits only, titled after the Pull Request; delete merged branches;")
+    print(f"  a ruleset for {config.branch} (require a Pull Request, block force pushes and deletion);")
+    print("  after the first CI run, require its checks (docs/ci.md in dev-workflow)")
+    return 0
+
+
+def cmd_sync(root: Path, args: argparse.Namespace) -> int:
+    if root.resolve() == DEV_ROOT:
+        raise DevError("this is dev-workflow itself; its rules are docs/workflow.md")
+    target = root / MANAGED_WORKFLOW
+    name = MANAGED_WORKFLOW.as_posix()
+    if not target.is_file():
+        raise DevError(f"{name} not found; set the project up with 'init' first")
+    current, source, version = read_text(target), read_text(WORKFLOW_SOURCE), describe()
+    if current == source:
+        print(f"{name} is up to date (dev-workflow {version}).")
+        return 0
+    sys.stdout.writelines(line if line.endswith("\n") else line + "\n" for line in difflib.unified_diff(
+        current.splitlines(keepends=True), source.splitlines(keepends=True),
+        f"{name} (project)", f"{name} (dev-workflow {version})"))
+    if args.check:
+        print(f"\n{name} is out of date; run 'sync'.")
+        return 1
+    write_text(target, source)
+    print(f"\nUpdated {name} to dev-workflow {version}.")
+    print("Commit it on a branch, e.g. docs/sync-dev-workflow: 'docs: sync the dev-workflow rules'.")
+    return 0
+
+
 def cmd_release(root: Path, args: argparse.Namespace) -> int:
     config = load_config(root)
     problems = preflight(root, config, fetch=not args.no_fetch)
@@ -767,9 +1093,19 @@ def cmd_tag(root: Path, args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="dev.py", description="dev-workflow release tooling")
+    parser = argparse.ArgumentParser(prog="dev.py", description="dev-workflow: project setup, checks and releases")
     parser.add_argument("-C", dest="directory", default=".", help="run in this repository (default: .)")
     commands = parser.add_subparsers(dest="command", required=True)
+
+    init = commands.add_parser("init", help="set a project up: templates, .dev-workflow/, hook")
+    init.add_argument("preset", nargs="?", help="language preset, e.g. cpp (default: detected, else generic)")
+    init.add_argument("--list", action="store_true", help="list the presets and exit")
+    init.add_argument("--dry-run", action="store_true", help="show what init would do without writing anything")
+    init.set_defaults(handler=cmd_init)
+
+    sync = commands.add_parser("sync", help="refresh .dev-workflow/workflow.md from this clone")
+    sync.add_argument("--check", action="store_true", help="only report whether it is up to date (exit 1 if not)")
+    sync.set_defaults(handler=cmd_sync)
 
     check = commands.add_parser("check", help="validate the current branch before a Pull Request")
     check.add_argument("--base", help="compare with this ref (default: origin/main, or main)")
@@ -784,7 +1120,7 @@ def build_parser() -> argparse.ArgumentParser:
     install_hook.add_argument("--force", action="store_true", help="replace a commit-msg hook not made by dev-workflow")
     install_hook.set_defaults(handler=cmd_install_hook)
 
-    release =commands.add_parser("release", help="prepare a release branch")
+    release = commands.add_parser("release", help="prepare a release branch")
     release.add_argument("--version", help="release this version instead of computing it")
     release.add_argument("--dry-run", action="store_true", help="show the release without changing anything")
     release.add_argument("--date", help="release date, YYYY-MM-DD (default: today)")
@@ -808,6 +1144,8 @@ def main(argv: list[str] | None = None) -> int:
                 dt.date.fromisoformat(date)
             except ValueError as error:
                 raise DevError(f"invalid --date {date!r}, expected YYYY-MM-DD") from error
+        if getattr(args, "list", False):
+            return list_presets()
         root = repo_root(Path(args.directory))
         return args.handler(root, args)
     except DevError as error:
