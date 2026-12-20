@@ -27,3 +27,10 @@ The skills could live in this repository or in a separate repository of Claude C
 - The plugin is part of what projects use: changes to it are `feat`/`fix` with a changelog fragment.
 - Everything still works without Claude Code; the skills only make the agent follow the procedure.
 - The exact plugin format and installation follow the Claude Code documentation; it is checked when the plugin is built (stage 6b).
+
+## Implementation (2026-12-20)
+
+- The plugin is `claude-plugin/` (manifest `.claude-plugin/plugin.json`, skills `skills/<name>/SKILL.md`), invoked as `/dev-workflow:release` and `/dev-workflow:adopt`. The repository root is also its marketplace (`.claude-plugin/marketplace.json`, source `./claude-plugin`): `/plugin marketplace add PawelS12/dev-workflow`.
+- Claude Code copies only the plugin directory when installing it, so the skills do not ship `dev.py`: they run it from the local clone named in the project's `AGENTS.md` (`../dev-workflow` by default), as [ADR 0001](0001-no-submodules.md) intends.
+- `plugin.json` carries the version of dev-workflow and is a version file of `dev.py release`; users get a new plugin version with each release. The marketplace entry has no version of its own.
+- `tests/test_plugin.py` checks the manifests, the skill front matter and that every `dev.py` command and option a skill uses exists.

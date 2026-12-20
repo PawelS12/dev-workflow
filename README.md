@@ -4,8 +4,6 @@
 [![version](https://img.shields.io/badge/version-0.4.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/github/license/PawelS12/dev-workflow)](LICENSE)
 
-> **Status:** work in progress. All `dev.py` commands below work; the Claude Code plugin is planned, and the major tag `v1` comes with 1.0.0. See the [roadmap](docs/roadmap.md).
-
 Shared tooling and conventions for my projects: branch and commit rules, changelog generation, versioned releases, reusable GitHub Actions workflows and instructions for AI coding agents.
 
 ```mermaid
@@ -23,7 +21,7 @@ Each project should follow the same, predictable workflow without copy-pasting s
 - **Conventions**: branch names, commit messages, changelog fragments, versioning, rules for AI agents ([docs/workflow.md](docs/workflow.md)). Installed in every project as `.dev-workflow/workflow.md` and referenced from its `AGENTS.md` ([ADR 0004](docs/adr/0004-agent-instructions.md)).
 - **Tooling**: `tools/dev.py`, a small CLI with no dependencies beyond Python 3.11+ ([commands](#commands)). Releases go through a Pull Request ([ADR 0006](docs/adr/0006-release-through-pull-request.md)). Language-agnostic: each project describes its version files in `.dev-workflow/config.toml` ([ADR 0002](docs/adr/0002-language-agnostic.md)). The changelog lists every merged Pull Request by type, with the number of commits and days of work per version ([ADR 0008](docs/adr/0008-changelog-lists-every-pull-request.md)).
 - **CI**: reusable GitHub Actions workflows consumed with a single `uses:` line, so no git submodules are needed ([ADR 0001](docs/adr/0001-no-submodules.md), [docs/ci.md](docs/ci.md)).
-- **Claude Code** *(planned)*: a plugin with the skills `release` and `adopt`, which run `dev.py` step by step and ask before every push ([ADR 0007](docs/adr/0007-claude-code-plugin.md)). Everything works without it.
+- **Claude Code**: a plugin with the skills `/dev-workflow:release` and `/dev-workflow:adopt`, which run `dev.py` step by step and ask before every push ([claude-plugin/](claude-plugin/), [ADR 0007](docs/adr/0007-claude-code-plugin.md)). Everything works without it.
 
 ## Commands
 
@@ -71,6 +69,17 @@ python ../dev-workflow/tools/dev.py tag                # annotated tag vX.Y.Z on
 git push origin vX.Y.Z                                 # CI builds, tests and creates the GitHub Release
 ```
 
+## Claude Code
+
+With the plugin, Claude Code runs the procedures for you and asks before every push, tag and Pull Request:
+
+```
+/plugin marketplace add PawelS12/dev-workflow
+/plugin install dev-workflow@dev-workflow
+```
+
+`/dev-workflow:adopt` sets a project up (`init`, `AGENTS.md` from the code, `master` → `main`, baseline tag, GitHub settings, adoption Pull Request); `/dev-workflow:release` releases it (dry run and changelog review, release Pull Request, tag after your merge, GitHub Release). Details: [claude-plugin/README.md](claude-plugin/README.md).
+
 ## Development
 
 ```bash
@@ -91,6 +100,7 @@ Rules for changes to this repository are in [AGENTS.md](AGENTS.md).
 | [docs/roadmap.md](docs/roadmap.md) | Planned architecture and implementation stages |
 | [docs/adr/](docs/adr/) | Architecture Decision Records |
 | [templates/](templates/) | Files `dev.py init` copies into a project; how to add a preset |
+| [claude-plugin/](claude-plugin/) | Claude Code plugin: the skills `release` and `adopt`, installation |
 | [AGENTS.md](AGENTS.md) | Instructions for AI agents working on this repository |
 
 ## License

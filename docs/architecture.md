@@ -90,7 +90,9 @@ dev-workflow/
 ├── .dev-workflow/config.toml     version files of this repository (README version badge)
 ├── tools/dev.py                  init · sync · check · commit-msg · install-hook · release · tag
 ├── templates/                    files init copies into a project: common/ and presets/<language>/
-├── tests/                        tests of dev.py; fixtures/ for the CI workflows
+├── claude-plugin/                Claude Code plugin: skills release and adopt
+├── .claude-plugin/               marketplace.json: this repository as a plugin marketplace
+├── tests/                        tests of dev.py and the plugin; fixtures/ for the CI workflows
 ├── .github/workflows/            shared workflows, plus self-ci and self-release
 └── docs/
     ├── workflow.md               conventions for people and agents

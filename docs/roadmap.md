@@ -37,6 +37,7 @@ dev-workflow/
 │   ├── release.yml               # build, test, notes from CHANGELOG.md, GitHub Release
 │   ├── self-ci.yml               # CI of this repository: dev.py tests, the workflows above on a fixture
 │   └── self-release.yml          # release of this repository: self-ci, then release.yml
+├── .claude-plugin/marketplace.json  # this repository as a plugin marketplace
 ├── claude-plugin/                # Claude Code plugin: skills release, adopt (ADR 0007)
 ├── tests/                        # tests of dev.py; fixtures/ holds a minimal CMake project for CI
 └── docs/
