@@ -6,6 +6,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-20
+
+_2 pull requests · 3 commits · 1 day (2026-12-20)_
+
+_Since the start: 17 pull requests · 34 commits · 6 days (2026-12-15 → 2026-12-20)_
+
+### Features (feat)
+
+- A Claude Code plugin with two skills that run dev-workflow step by step and ask before every push, tag, Pull Request and GitHub change. `/dev-workflow:release` previews the version, reviews the changelog for changes described only by a PR title, opens the release Pull Request, tags it after your merge and checks the GitHub Release. `/dev-workflow:adopt` sets a project up: `dev.py init`, `AGENTS.md` written from the code, existing files merged with the templates, `master` renamed, the baseline tag, the GitHub settings and the adoption Pull Request. Install it with `/plugin marketplace add PawelS12/dev-workflow` and `/plugin install dev-workflow@dev-workflow`; its version follows dev-workflow. ([#22](https://github.com/PawelS12/dev-workflow/pull/22), [22bd4c5](https://github.com/PawelS12/dev-workflow/commit/22bd4c5fcd547d5e9b32eb8bf04b7c744c3ac7d3))
+- A major release (`X.0.0` from `1.0.0` on) adds a second statistics line to its changelog section: the pull requests, commits and days of the whole series it completes, since the previous major release or, for `1.0.0`, since the start. The entries still list only the changes since the previous tag. ([#24](https://github.com/PawelS12/dev-workflow/pull/24), [f20b24f](https://github.com/PawelS12/dev-workflow/commit/f20b24f3222e2f215168f5615d30de2621c757ea))
+
 ## [0.4.0] - 2026-12-20
 
 _3 pull requests · 8 commits · 1 day (2026-12-20)_
