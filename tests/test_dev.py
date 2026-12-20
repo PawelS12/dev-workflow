@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -12,6 +13,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
@@ -855,6 +857,202 @@ class TemplateTest(unittest.TestCase):
             command, warning = dev.dev_py_command(base / "elsewhere" / "demo", base / "dev-workflow")
             self.assertTrue(command.endswith("dev-workflow/tools/dev.py"))
             self.assertIn("not cloned next to the project", warning)
+
+
+REAL_GH_API = dev.gh_api  # GitHubTest replaces dev.gh_api with FakeGitHub
+
+
+class FakeGitHub:
+    """Enough of the GitHub REST API for dev.py github; records every call."""
+
+    def __init__(self, repository: str = "acme/demo"):
+        self.prefix = f"repos/{repository}"
+        self.repo = {"default_branch": "main", "allow_merge_commit": True, "allow_squash_merge": True,
+                     "allow_rebase_merge": True, "merge_commit_title": "MERGE_MESSAGE",
+                     "merge_commit_message": "PR_TITLE", "delete_branch_on_merge": False}
+        self.rulesets: dict[int, dict] = {}
+        self.pulls: list[dict] = []
+        self.check_runs: dict[str, list[dict]] = {}
+        self.calls: list[tuple[str, str]] = []
+
+    def writes(self) -> list[tuple[str, str]]:
+        return [call for call in self.calls if call[0] != "GET"]
+
+    def __call__(self, method: str, endpoint: str, body: dict | None = None):
+        self.calls.append((method, endpoint))
+        path = endpoint[len(self.prefix):]
+        if (method, path) == ("GET", ""):
+            return dict(self.repo)
+        if (method, path) == ("PATCH", ""):
+            self.repo.update(body)
+            return dict(self.repo)
+        if (method, path) == ("GET", "/rulesets?per_page=100"):
+            return [{"id": id_, "name": r["name"], "source_type": "Repository"} for id_, r in self.rulesets.items()]
+        if method == "POST" and path == "/rulesets":
+            id_ = 100 + len(self.rulesets)
+            self.rulesets[id_] = {"id": id_, **body}
+            return self.rulesets[id_]
+        if path.startswith("/rulesets/"):
+            id_ = int(path.split("/")[2])
+            if method == "PUT":
+                self.rulesets[id_] = {"id": id_, **body}
+            return json.loads(json.dumps(self.rulesets[id_]))
+        if path.startswith("/pulls?"):
+            return self.pulls[:1]
+        if path.startswith("/pulls/"):
+            return next(pull for pull in self.pulls if pull["number"] == int(path.split("/")[2]))
+        if path.startswith("/commits/"):
+            return {"check_runs": self.check_runs.get(path.split("/")[2], [])}
+        raise AssertionError(f"unexpected call {method} {endpoint}")
+
+    def pull_request(self, number: int, sha: str, runs: list[tuple[str, str, str | None]]) -> None:
+        self.pulls.insert(0, {"number": number, "head": {"sha": sha}})
+        self.check_runs[sha] = [{"name": name, "status": status, "conclusion": conclusion, "app": {"id": 15368}}
+                                for name, status, conclusion in runs]
+
+
+class GitHubTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name) / "demo"
+        subprocess.run(["git", "init", "--quiet", "--initial-branch=main", str(self.repo)], check=True)
+        subprocess.run(["git", "remote", "add", "origin", "git@github.com:acme/demo.git"], cwd=self.repo, check=True)
+        self.github = FakeGitHub()
+        patcher = mock.patch.object(dev, "gh_api", self.github)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def dev(self, *args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = dev.main(["-C", str(self.repo), *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def ruleset(self) -> dict:
+        self.assertEqual(len(self.github.rulesets), 1)
+        return next(iter(self.github.rulesets.values()))
+
+    @staticmethod
+    def rule(ruleset: dict, kind: str) -> dict | None:
+        return next((rule for rule in ruleset["rules"] if rule["type"] == kind), None)
+
+    def test_settings_and_ruleset(self):
+        code, out, err = self.dev("github")
+        self.assertEqual(code, 0, err)
+        for key, value in dev.GITHUB_SETTINGS.items():
+            self.assertEqual(self.github.repo[key], value, key)
+        ruleset = self.ruleset()
+        self.assertEqual(ruleset["name"], "protect-main")
+        self.assertEqual(ruleset["conditions"]["ref_name"]["include"], ["~DEFAULT_BRANCH"])
+        self.assertIsNotNone(self.rule(ruleset, "deletion"))
+        self.assertIsNotNone(self.rule(ruleset, "non_fast_forward"))
+        self.assertEqual(self.rule(ruleset, "pull_request")["parameters"]["allowed_merge_methods"], ["merge"])
+        self.assertIsNone(self.rule(ruleset, "required_status_checks"))
+        self.assertIn("github --require-checks", out)
+
+        self.github.calls.clear()
+        code, out, err = self.dev("github")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.github.writes(), [])
+        self.assertIn("Nothing to change on GitHub.", out)
+
+    def test_keeps_the_choices_of_the_project(self):
+        self.github.rulesets[7] = {"id": 7, "name": "protect-main", "target": "branch", "enforcement": "active",
+                                   "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole"}],
+                                   "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+                                   "rules": [{"type": "creation"},
+                                             {"type": "pull_request", "parameters": {
+                                                 "required_approving_review_count": 1,
+                                                 "allowed_merge_methods": ["squash"]}},
+                                             {"type": "required_status_checks", "parameters": {
+                                                 "strict_required_status_checks_policy": False,
+                                                 "required_status_checks": [{"context": "old"}]}}]}
+        code, _, err = self.dev("github")
+        self.assertEqual(code, 0, err)
+        self.assertIn(("PUT", "repos/acme/demo/rulesets/7"), self.github.calls)
+        ruleset = self.ruleset()
+        self.assertEqual(ruleset["bypass_actors"], [{"actor_id": 5, "actor_type": "RepositoryRole"}])
+        self.assertIsNotNone(self.rule(ruleset, "creation"))
+        parameters = self.rule(ruleset, "pull_request")["parameters"]
+        self.assertEqual((parameters["required_approving_review_count"], parameters["allowed_merge_methods"]),
+                         (1, ["merge"]))
+        self.assertEqual(self.rule(ruleset, "required_status_checks")["parameters"]["required_status_checks"],
+                         [{"context": "old"}])
+
+    def test_require_checks(self):
+        self.github.pull_request(3, "abc", [("pr-lint / branch, commits, fragment, title", "completed", "success"),
+                                            ("build / build and test (ubuntu-latest)", "completed", "failure"),
+                                            ("release / GitHub Release", "completed", "skipped")])
+        code, out, err = self.dev("github", "--require-checks")
+        self.assertEqual(code, 0, err)
+        parameters = self.rule(self.ruleset(), "required_status_checks")["parameters"]
+        self.assertTrue(parameters["strict_required_status_checks_policy"])
+        self.assertEqual(parameters["required_status_checks"],
+                         [{"context": "build / build and test (ubuntu-latest)", "integration_id": 15368},
+                          {"context": "pr-lint / branch, commits, fragment, title", "integration_id": 15368}])
+        self.assertIn("from #3", out)
+        self.assertNotIn("github --require-checks", out)
+
+        self.github.calls.clear()
+        self.github.pull_request(4, "def", [("only-on-4", "completed", "success")])
+        code, _, err = self.dev("github", "--require-checks", "--pr", "3")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.github.writes(), [])  # the same checks again: nothing to change
+
+    def test_require_checks_needs_finished_ci(self):
+        code, _, err = self.dev("github", "--require-checks")
+        self.assertEqual((code, "no Pull Request yet" in err), (1, True), err)
+        self.github.pull_request(1, "abc", [("build", "in_progress", None)])
+        code, _, err = self.dev("github", "--require-checks")
+        self.assertEqual((code, "still running on #1" in err), (1, True), err)
+        code, _, err = self.dev("github", "--pr", "1")
+        self.assertEqual((code, "--require-checks" in err), (1, True), err)
+        self.assertEqual(self.github.writes(), [])
+
+    def test_dry_run_changes_nothing(self):
+        code, out, err = self.dev("github", "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Ruleset:    protect-main for the default branch: create", out)
+        self.assertEqual(self.github.writes(), [])
+
+    def test_refuses_other_default_branch_and_remotes(self):
+        self.github.repo["default_branch"] = "master"
+        code, _, err = self.dev("github")
+        self.assertEqual((code, "default branch of acme/demo is 'master'" in err), (1, True), err)
+        subprocess.run(["git", "remote", "set-url", "origin", "https://gitlab.com/acme/demo.git"],
+                       cwd=self.repo, check=True)
+        code, _, err = self.dev("github")
+        self.assertEqual((code, "does not point to a github.com" in err), (1, True), err)
+        subprocess.run(["git", "remote", "remove", "origin"], cwd=self.repo, check=True)
+        code, _, err = self.dev("github")
+        self.assertEqual((code, "gh repo create" in err), (1, True), err)
+        self.assertEqual(self.github.writes(), [])
+
+    def test_init_with_and_without_github(self):
+        code, out, err = self.dev("init")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.github.calls, [])
+        self.assertIn("github                  # merge commits only", out)
+
+        code, out, err = self.dev("init", "--github")
+        self.assertEqual(code, 0, err)
+        self.assertIn(("POST", "repos/acme/demo/rulesets"), self.github.calls)
+        self.assertNotIn("github                  # merge commits only", out)
+        self.assertIn("github --require-checks", out)
+
+        self.github.repo["default_branch"] = "master"
+        code, out, err = self.dev("init", "--github")
+        self.assertEqual(code, 0, err)  # GitHub problems are warnings in init
+        self.assertIn("GitHub settings not applied", out)
+
+    def test_gh_missing(self):
+        with mock.patch.object(dev.shutil, "which", return_value=None):
+            with self.assertRaises(dev.DevError) as raised:
+                REAL_GH_API("GET", "repos/acme/demo")
+        self.assertIn("cli.github.com", str(raised.exception))
 
 
 if __name__ == "__main__":

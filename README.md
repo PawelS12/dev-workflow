@@ -4,7 +4,7 @@
 [![version](https://img.shields.io/badge/version-0.3.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/github/license/PawelS12/dev-workflow)](LICENSE)
 
-> **Status:** work in progress. All `dev.py` commands below work; the GitHub settings in `init` and the Claude Code plugin are planned, and the major tag `v1` comes with 1.0.0. See the [roadmap](docs/roadmap.md).
+> **Status:** work in progress. All `dev.py` commands below work; the Claude Code plugin is planned, and the major tag `v1` comes with 1.0.0. See the [roadmap](docs/roadmap.md).
 
 Shared tooling and conventions for my projects: branch and commit rules, changelog generation, versioned releases, reusable GitHub Actions workflows and instructions for AI coding agents.
 
@@ -31,8 +31,10 @@ Run from a project, with the clone of this repository next to it: `python ../dev
 
 | Command | When | What it does |
 |---|---|---|
-| `init [PRESET] [--dry-run]` | once per project | sets the project up from the [templates](templates/) of a language preset: `AGENTS.md`, `CLAUDE.md`, `.dev-workflow/`, workflow callers, `.changes/unreleased/`, the hook; never overwrites a file, shows the differences ([ADR 0009](docs/adr/0009-project-templates-and-presets.md)) |
+| `init [PRESET] [--github] [--dry-run]` | once per project | sets the project up from the [templates](templates/) of a language preset: `AGENTS.md`, `CLAUDE.md`, `.dev-workflow/`, workflow callers, `.changes/unreleased/`, the hook; never overwrites a file, shows the differences ([ADR 0009](docs/adr/0009-project-templates-and-presets.md)); `--github` also runs `github` |
 | `init --list` | | lists the presets: `cpp`, and `generic` when nothing else matches |
+| `github [--dry-run]` | once per repository | through the GitHub CLI: merge commits only, titled after the PR; delete merged branches; ruleset `protect-main` (PR required, no force push, no deletion); keeps the project's own rules ([ADR 0010](docs/adr/0010-github-settings-through-gh.md)) |
+| `github --require-checks [--pr N]` | after CI ran on a PR | also requires the checks that ran on the newest (or given) Pull Request, up to date with `main` |
 | `sync [--check]` | after updating the clone | refreshes the managed `.dev-workflow/workflow.md`; `--check` only reports |
 | `install-hook [--force]` | once per clone | installs the `commit-msg` hook, which rejects badly formatted commit messages; `--force` replaces a foreign hook |
 | `check [--base REF] [--branch NAME]` | before a Pull Request | validates the branch name, every commit since `main`, the fragment of a `feat`/`fix` branch and all fragments |
@@ -54,7 +56,7 @@ git switch -c chore/adopt-dev-workflow
 python ../dev-workflow/tools/dev.py init               # or: init cpp; init --dry-run to preview
 ```
 
-`init` lists what it created and kept, and prints what is left to you: filling in `AGENTS.md` and `README.md`, renaming `master`, the baseline tag, the GitHub settings. Commit as `chore: adopt dev-workflow` and merge it through a Pull Request.
+`init` lists what it created and kept, and prints what is left to you: filling in `AGENTS.md` and `README.md`, renaming `master`, the baseline tag. Commit as `chore: adopt dev-workflow`, apply the GitHub settings with `dev.py github` (needs [`gh`](https://cli.github.com) and `gh auth login`), push and open the Pull Request; when its CI has finished, `dev.py github --require-checks`, then merge.
 
 CI calls the shared workflows through the callers `init` creates in `.github/workflows/` ([docs/ci.md](docs/ci.md)). They pin the version of your clone: `@v1` from 1.0.0, the exact tag such as `@v0.3.0` before ([details](docs/ci.md#before-v1)).
 

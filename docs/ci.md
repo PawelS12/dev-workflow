@@ -126,4 +126,6 @@ The caller needs `permissions: contents: write`. The workflow refuses lightweigh
 
 ## Required checks
 
-After the first run, require the checks in the `main` ruleset (*Require status checks to pass*), e.g. `pr-lint / branch, commits, fragment, title` and `build / build and test (ubuntu-latest)`. Then a Pull Request cannot be merged while CI fails.
+Required checks can only be chosen after CI has run once. When it has finished on a Pull Request, run `python ../dev-workflow/tools/dev.py github --require-checks`: it adds every check that ran on the newest Pull Request (`--pr N` for another one), e.g. `pr-lint / branch, commits, fragment, title` and `build / build and test (ubuntu-latest)`, to the `protect-main` ruleset and requires the branch to be up to date with `main`. Then a Pull Request cannot be merged while CI fails. Run it again after adding or renaming jobs.
+
+By hand: *Settings → Rules → Rulesets → protect-main → Require status checks to pass*.
