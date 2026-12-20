@@ -6,6 +6,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-20
+
+_1 pull request · 2 commits · 1 day (2026-12-20)_
+
+### Features (feat)
+
+- A Claude Code plugin with two skills that run dev-workflow step by step and ask before every push, tag, Pull Request and GitHub change. `/dev-workflow:release` previews the version, reviews the changelog for changes described only by a PR title, opens the release Pull Request, tags it after your merge and checks the GitHub Release. `/dev-workflow:adopt` sets a project up: `dev.py init`, `AGENTS.md` written from the code, existing files merged with the templates, `master` renamed, the baseline tag, the GitHub settings and the adoption Pull Request. Install it with `/plugin marketplace add PawelS12/dev-workflow` and `/plugin install dev-workflow@dev-workflow`; its version follows dev-workflow. ([#22](https://github.com/PawelS12/dev-workflow/pull/22), [22bd4c5](https://github.com/PawelS12/dev-workflow/commit/22bd4c5fcd547d5e9b32eb8bf04b7c744c3ac7d3))
+
 ## [0.4.0] - 2026-12-20
 
 _3 pull requests · 8 commits · 1 day (2026-12-20)_
