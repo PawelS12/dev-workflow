@@ -1,0 +1,14 @@
+{
+  "name": "dev-workflow",
+  "owner": {
+    "name": "PawelS12"
+  },
+  "description": "The Claude Code plugin of dev-workflow.",
+  "plugins": [
+    {
+      "name": "dev-workflow",
+      "source": "./claude-plugin",
+      "description": "Skills that run dev-workflow step by step: release a project, adopt dev-workflow in a project."
+    }
+  ]
+}

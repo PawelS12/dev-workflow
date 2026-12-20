@@ -7,3 +7,8 @@ major_tag = true
 [[version_file]]
 path = "README.md"
 pattern = 'img\.shields\.io/badge/version-(\d+\.\d+\.\d+)-'
+
+# The plugin version decides when users of the Claude Code plugin get an update (ADR 0007).
+[[version_file]]
+path = "claude-plugin/.claude-plugin/plugin.json"
+pattern = '"version":\s*"(\d+\.\d+\.\d+)"'
