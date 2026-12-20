@@ -4,7 +4,7 @@
 [![version](https://img.shields.io/badge/version-0.3.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/github/license/PawelS12/dev-workflow)](LICENSE)
 
-> **Status:** work in progress. See the [roadmap](docs/roadmap.md).
+> **Status:** work in progress. `check`, `install-hook`, `release` and `tag` work; `init`, `sync` and the Claude Code plugin are planned, and the major tag `v1` comes with 1.0.0. See the [roadmap](docs/roadmap.md).
 
 Shared tooling and conventions for my projects: branch and commit rules, changelog generation, versioned releases, reusable GitHub Actions workflows and instructions for AI coding agents.
 
@@ -21,20 +21,38 @@ How it all fits together: [docs/architecture.md](docs/architecture.md).
 Each project should follow the same, predictable workflow without copy-pasting scripts between repositories. This repository is the single source of that workflow:
 
 - **Conventions**: branch names, commit messages, changelog fragments, versioning, rules for AI agents ([docs/workflow.md](docs/workflow.md)). Installed in every project as `.dev-workflow/workflow.md` and referenced from its `AGENTS.md` ([ADR 0004](docs/adr/0004-agent-instructions.md)).
-- **Tooling** *(in progress)*: `tools/dev.py`, a small CLI (`init`, `sync`, `check`, `install-hook`, `release`, `tag`) with no dependencies beyond Python 3.11+. Releases go through a Pull Request ([ADR 0006](docs/adr/0006-release-through-pull-request.md)). Language-agnostic: each project describes its version files in `.dev-workflow/config.toml` ([ADR 0002](docs/adr/0002-language-agnostic.md)). The changelog lists every merged Pull Request by type, with the number of commits and days of work per version ([ADR 0008](docs/adr/0008-changelog-lists-every-pull-request.md)).
+- **Tooling**: `tools/dev.py`, a small CLI with no dependencies beyond Python 3.11+ ([commands](#commands)). Releases go through a Pull Request ([ADR 0006](docs/adr/0006-release-through-pull-request.md)). Language-agnostic: each project describes its version files in `.dev-workflow/config.toml` ([ADR 0002](docs/adr/0002-language-agnostic.md)). The changelog lists every merged Pull Request by type, with the number of commits and days of work per version ([ADR 0008](docs/adr/0008-changelog-lists-every-pull-request.md)).
 - **CI**: reusable GitHub Actions workflows consumed with a single `uses:` line, so no git submodules are needed ([ADR 0001](docs/adr/0001-no-submodules.md), [docs/ci.md](docs/ci.md)).
+- **Claude Code** *(planned)*: a plugin with the skills `release` and `adopt`, which run `dev.py` step by step and ask before every push ([ADR 0007](docs/adr/0007-claude-code-plugin.md)). Everything works without it.
 
-## How it will be used in a project
+## Commands
 
-Clone this repository once, next to your projects, and set a project up:
+Run from a project, with the clone of this repository next to it: `python ../dev-workflow/tools/dev.py <command>`. `-C DIR` runs in another repository.
+
+| Command | When | What it does |
+|---|---|---|
+| `install-hook [--force]` | once per clone | installs the `commit-msg` hook, which rejects badly formatted commit messages; `--force` replaces a foreign hook |
+| `check [--base REF] [--branch NAME]` | before a Pull Request | validates the branch name, every commit since `main`, the fragment of a `feat`/`fix` branch and all fragments |
+| `commit-msg FILE` | called by the hook | validates one commit message |
+| `release --dry-run` | before a release | shows the next version and the changelog section; changes nothing |
+| `release [--version X.Y.Z] [--date YYYY-MM-DD]` | to release | creates the branch `chore/release-vX.Y.Z` with the version files, the changelog section and the removed fragments; never pushes |
+| `tag` | after the release PR is merged | creates the annotated tag `vX.Y.Z` on `main` and prints the push commands |
+| `init [PRESET] [--list] [--github]` | *planned*: once per project | copies the templates for the language (`cpp`, or `generic`), installs the hook and `.dev-workflow/` |
+| `sync` | *planned*: after updating the clone | refreshes `.dev-workflow/workflow.md` |
+
+`release` and `tag` fetch `origin` first; `--no-fetch` skips it.
+
+## Using it in a project
+
+Clone this repository once, next to your projects:
 
 ```bash
 git clone https://github.com/PawelS12/dev-workflow.git
 cd my-project
-python ../dev-workflow/tools/dev.py init      # AGENTS.md, CLAUDE.md, .dev-workflow/, CI callers, hook
+python ../dev-workflow/tools/dev.py install-hook
 ```
 
-CI calls the shared workflows ([docs/ci.md](docs/ci.md)):
+CI calls the shared workflows ([docs/ci.md](docs/ci.md)). The examples use `@v1`, the major tag created with 1.0.0; until then pin an exact version such as `@v0.3.0` ([details](docs/ci.md#before-v1)):
 
 ```yaml
 # my-project/.github/workflows/ci.yml
@@ -46,19 +64,26 @@ jobs:
     uses: PawelS12/dev-workflow/.github/workflows/cmake-ci.yml@v1
 ```
 
-Daily work and releases:
+A release, step by step ([workflow.md](docs/workflow.md#changelog-and-versions)):
 
 ```bash
-python ../dev-workflow/tools/dev.py install-hook       # once per clone: reject badly formatted commit messages
-python ../dev-workflow/tools/dev.py check              # before a PR: branch name, every commit, fragment
-python ../dev-workflow/tools/dev.py release --dry-run  # preview the next version and changelog section
-python ../dev-workflow/tools/dev.py release            # branch chore/release-vX.Y.Z: version files, CHANGELOG.md
-git push -u origin chore/release-vX.Y.Z                # then open and merge the release Pull Request
+python ../dev-workflow/tools/dev.py release --dry-run  # preview; add fragments for changes described only by a PR title
+python ../dev-workflow/tools/dev.py release            # branch chore/release-vX.Y.Z
+git push -u origin chore/release-vX.Y.Z                # open the PR 'chore(release): vX.Y.Z' and merge it
 git switch main && git pull
 python ../dev-workflow/tools/dev.py tag                # annotated tag vX.Y.Z on the merge commit
 git push origin vX.Y.Z                                 # CI builds, tests and creates the GitHub Release
-python ../dev-workflow/tools/dev.py sync               # after updating dev-workflow: refresh managed files
 ```
+
+## Development
+
+```bash
+python tools/dev.py install-hook         # once per clone
+python -m unittest discover -s tests     # tests of dev.py
+python tools/dev.py check                # before committing
+```
+
+Rules for changes to this repository are in [AGENTS.md](AGENTS.md).
 
 ## Documentation
 

@@ -32,23 +32,23 @@ Pull Requests are merged with a merge commit, so `main` keeps every commit of th
 
 ```mermaid
 gitGraph
-    commit id: "chore(release): v0.2.0 (#10)" tag: "v0.2.0"
+    commit id: "chore(release): v1.1.0 (#20)" tag: "v1.1.0"
     branch feat/json-layout
     checkout feat/json-layout
     commit id: "feat: load the layout from JSON"
     commit id: "test: cover the JSON loader"
     checkout main
-    merge feat/json-layout id: "feat: load the layout ... (#11)"
+    merge feat/json-layout id: "feat: load the layout ... (#21)"
     branch fix/empty-input
     checkout fix/empty-input
     commit id: "fix: guard against empty input"
     checkout main
-    merge fix/empty-input id: "fix: guard against ... (#12)"
-    branch chore/release-v0.3.0
-    checkout chore/release-v0.3.0
-    commit id: "chore(release): v0.3.0"
+    merge fix/empty-input id: "fix: guard against ... (#22)"
+    branch chore/release-v1.2.0
+    checkout chore/release-v1.2.0
+    commit id: "chore(release): v1.2.0"
     checkout main
-    merge chore/release-v0.3.0 id: "chore(release): v0.3.0 (#13)" tag: "v0.3.0"
+    merge chore/release-v1.2.0 id: "chore(release): v1.2.0 (#23)" tag: "v1.2.0"
 ```
 
 ## A release
@@ -62,8 +62,11 @@ sequenceDiagram
     participant GH as GitHub
     participant CI as GitHub Actions
 
+    You->>Dev: dev.py release --dry-run
+    Dev-->>You: next version and changelog section
+    Note over You: add fragments where a PR title<br/>is not enough (own Pull Request)
     You->>Dev: dev.py release
-    Dev->>Dev: next version from commits and fragments
+    Dev->>Dev: version from commits and fragments<br/>one changelog entry per Pull Request
     Dev-->>You: branch chore/release-vX.Y.Z<br/>version files, CHANGELOG.md
     You->>GH: push the branch, open the Pull Request
     GH->>CI: pr-lint, build, tests
