@@ -6,6 +6,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
+_6 pull requests · 10 commits · 5 days (2026-12-15 → 2026-12-19)_
+
+### Features (feat)
+
+- The changelog lists every merged Pull Request of a version, including documentation, CI and housekeeping changes, in sections by type such as Features (feat) and Documentation (docs). Each entry links its Pull Request, and a line under the version heading shows the number of Pull Requests and commits and the days from the first to the last commit. Fragments still replace a PR title with a better description and are optional for types other than `feat` and `fix`. ([#14](https://github.com/PawelS12/dev-workflow/pull/14), [9dc4c02](https://github.com/PawelS12/dev-workflow/commit/9dc4c023d4cdfc4102af2b664c0b4ed3e7e3705b))
+- Each changelog entry ends with links to its Pull Request and to the commit that brought it to `main`, e.g. `(#12, 1a2b3c4)`; a commit pushed directly gets its hash only. The links work in `CHANGELOG.md` on GitHub, where `#12` alone is not clickable, and on the GitHub Release page. ([#15](https://github.com/PawelS12/dev-workflow/pull/15), [0a155b1](https://github.com/PawelS12/dev-workflow/commit/0a155b19e41789caf22db47eb5571aa54939e1df))
+
+### Documentation (docs)
+
+- add architecture diagrams and readme badges ([#11](https://github.com/PawelS12/dev-workflow/pull/11), [85a1aae](https://github.com/PawelS12/dev-workflow/commit/85a1aae68db9626d6627691017a1c5800b78a0ce))
+- plan claude code skills as a plugin in this repository ([#12](https://github.com/PawelS12/dev-workflow/pull/12), [d513813](https://github.com/PawelS12/dev-workflow/commit/d51381371da6067780f75724a7c5b640710995e8))
+- record the decisions for stage 6 ([#13](https://github.com/PawelS12/dev-workflow/pull/13), [42fed8b](https://github.com/PawelS12/dev-workflow/commit/42fed8ba5bac1aafd20e06490292d0c8103aef18))
+- regenerate the 0.1.0 and 0.2.0 changelog sections ([#16](https://github.com/PawelS12/dev-workflow/pull/16), [e8b921e](https://github.com/PawelS12/dev-workflow/commit/e8b921e60f3e3206e3c66291f6064404ef891824))
+
 ## [0.2.0] - 2026-12-15
 
 _4 pull requests · 8 commits · 1 day (2026-12-15)_
