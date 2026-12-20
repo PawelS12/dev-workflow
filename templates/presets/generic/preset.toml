@@ -1,0 +1,9 @@
+# Fallback preset, used when no other preset matches the project (see templates/README.md).
+description = "any language: build-test with your own commands, version only in the README badge"
+detect = []
+build_command = "# TODO: the build command"
+test_command = "# TODO: the test command"
+
+[notes]
+".github/workflows/ci.yml" = "Set setup-command, build-command and test-command in .github/workflows/ci.yml, and the same commands in AGENTS.md."
+".dev-workflow/config.toml" = "Only the README badge carries the version: add the project's version files to .dev-workflow/config.toml, or add a preset for the language to dev-workflow."

@@ -1,0 +1,21 @@
+# Build and test on every Pull Request and push to main (dev-workflow build-test).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:  # used by release.yml before publishing
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: PawelS12/dev-workflow/.github/workflows/build-test.yml@{{ref}}
+    with:
+      os: '["ubuntu-latest"]'
+      # TODO: the commands of this project (bash); an empty command is skipped.
+      setup-command: ""
+      build-command: ""
+      test-command: ""

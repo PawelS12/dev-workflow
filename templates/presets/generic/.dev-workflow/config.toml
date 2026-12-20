@@ -1,0 +1,10 @@
+# Release settings read by dev-workflow's dev.py (ADR 0002 in dev-workflow).
+
+[release]
+# branch = "main"
+# remote = "origin"
+
+# Files that carry the version; `dev.py release` updates them. Each pattern must match once.
+[[version_file]]
+path = "README.md"
+pattern = 'img\.shields\.io/badge/version-(\d+\.\d+\.\d+)-'
