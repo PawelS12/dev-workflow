@@ -4,7 +4,7 @@
 [![version](https://img.shields.io/badge/version-0.3.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/github/license/PawelS12/dev-workflow)](LICENSE)
 
-> **Status:** work in progress. `check`, `install-hook`, `release` and `tag` work; `init`, `sync` and the Claude Code plugin are planned, and the major tag `v1` comes with 1.0.0. See the [roadmap](docs/roadmap.md).
+> **Status:** work in progress. All `dev.py` commands below work; the GitHub settings in `init` and the Claude Code plugin are planned, and the major tag `v1` comes with 1.0.0. See the [roadmap](docs/roadmap.md).
 
 Shared tooling and conventions for my projects: branch and commit rules, changelog generation, versioned releases, reusable GitHub Actions workflows and instructions for AI coding agents.
 
@@ -31,38 +31,32 @@ Run from a project, with the clone of this repository next to it: `python ../dev
 
 | Command | When | What it does |
 |---|---|---|
+| `init [PRESET] [--dry-run]` | once per project | sets the project up from the [templates](templates/) of a language preset: `AGENTS.md`, `CLAUDE.md`, `.dev-workflow/`, workflow callers, `.changes/unreleased/`, the hook; never overwrites a file, shows the differences ([ADR 0009](docs/adr/0009-project-templates-and-presets.md)) |
+| `init --list` | | lists the presets: `cpp`, and `generic` when nothing else matches |
+| `sync [--check]` | after updating the clone | refreshes the managed `.dev-workflow/workflow.md`; `--check` only reports |
 | `install-hook [--force]` | once per clone | installs the `commit-msg` hook, which rejects badly formatted commit messages; `--force` replaces a foreign hook |
 | `check [--base REF] [--branch NAME]` | before a Pull Request | validates the branch name, every commit since `main`, the fragment of a `feat`/`fix` branch and all fragments |
 | `commit-msg FILE` | called by the hook | validates one commit message |
 | `release --dry-run` | before a release | shows the next version and the changelog section; changes nothing |
 | `release [--version X.Y.Z] [--date YYYY-MM-DD]` | to release | creates the branch `chore/release-vX.Y.Z` with the version files, the changelog section and the removed fragments; never pushes |
 | `tag` | after the release PR is merged | creates the annotated tag `vX.Y.Z` on `main` and prints the push commands |
-| `init [PRESET] [--list] [--github]` | *planned*: once per project | copies the templates for the language (`cpp`, or `generic`), installs the hook and `.dev-workflow/` |
-| `sync` | *planned*: after updating the clone | refreshes `.dev-workflow/workflow.md` |
 
 `release` and `tag` fetch `origin` first; `--no-fetch` skips it.
 
 ## Using it in a project
 
-Clone this repository once, next to your projects:
+Clone this repository once, next to your projects, and set a project up on a branch:
 
 ```bash
 git clone https://github.com/PawelS12/dev-workflow.git
 cd my-project
-python ../dev-workflow/tools/dev.py install-hook
+git switch -c chore/adopt-dev-workflow
+python ../dev-workflow/tools/dev.py init               # or: init cpp; init --dry-run to preview
 ```
 
-CI calls the shared workflows ([docs/ci.md](docs/ci.md)). The examples use `@v1`, the major tag created with 1.0.0; until then pin an exact version such as `@v0.3.0` ([details](docs/ci.md#before-v1)):
+`init` lists what it created and kept, and prints what is left to you: filling in `AGENTS.md` and `README.md`, renaming `master`, the baseline tag, the GitHub settings. Commit as `chore: adopt dev-workflow` and merge it through a Pull Request.
 
-```yaml
-# my-project/.github/workflows/ci.yml
-on: [pull_request, push]
-jobs:
-  pr-lint:
-    uses: PawelS12/dev-workflow/.github/workflows/pr-lint.yml@v1
-  build:
-    uses: PawelS12/dev-workflow/.github/workflows/cmake-ci.yml@v1
-```
+CI calls the shared workflows through the callers `init` creates in `.github/workflows/` ([docs/ci.md](docs/ci.md)). They pin the version of your clone: `@v1` from 1.0.0, the exact tag such as `@v0.3.0` before ([details](docs/ci.md#before-v1)).
 
 A release, step by step ([workflow.md](docs/workflow.md#changelog-and-versions)):
 
@@ -94,6 +88,7 @@ Rules for changes to this repository are in [AGENTS.md](AGENTS.md).
 | [docs/architecture.md](docs/architecture.md) | Diagrams: how a project uses dev-workflow, history of main, releases |
 | [docs/roadmap.md](docs/roadmap.md) | Planned architecture and implementation stages |
 | [docs/adr/](docs/adr/) | Architecture Decision Records |
+| [templates/](templates/) | Files `dev.py init` copies into a project; how to add a preset |
 | [AGENTS.md](AGENTS.md) | Instructions for AI agents working on this repository |
 
 ## License
