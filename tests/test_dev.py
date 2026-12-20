@@ -224,6 +224,14 @@ class ChangelogTest(unittest.TestCase):
                          "_1 pull request · 1 commit · 1 day (2026-12-15)_")
         self.assertEqual(dev.render_stats(dev.Stats(2, 5, "2026-11-30", "2026-12-01")),
                          "_2 pull requests · 5 commits · 2 days (2026-11-30 → 2026-12-01)_")
+        self.assertEqual(dev.render_stats(dev.Stats(3, 7, "2026-12-15", "2026-12-15"), "Since the start"),
+                         "_Since the start: 3 pull requests · 7 commits · 1 day (2026-12-15)_")
+
+    def test_render_series(self):
+        section = dev.render_section("1.0.0", "2026-12-20", [], dev.Stats(1, 2, None, None),
+                                     series=("Since the start", dev.Stats(16, 33, None, None)))
+        self.assertTrue(section.startswith("## [1.0.0] - 2026-12-20\n\n_1 pull request · 2 commits_\n\n"
+                                           "_Since the start: 16 pull requests · 33 commits_\n\n"))
 
     def test_entry_from_title(self):
         self.assertEqual(dev.entry_from_title("feat(io): load the layout (#12)\n\nPR body", "#12"),
@@ -500,6 +508,28 @@ class GitRepoTest(unittest.TestCase):
             """))
         self.assertNotIn("chore(release)", section)
         self.assertTrue(changelog.startswith(dev.CHANGELOG_HEADER))
+
+    def test_major_release_counts_its_series(self):
+        def release(version: str, pr: int) -> str:
+            code, _, err = self.dev("release", "--no-fetch", "--version", version, "--date", "2026-12-20")
+            self.assertEqual(code, 0, err)
+            self.merge(f"chore/release-v{version}", f"chore(release): v{version} (#{pr})")
+            self.assertEqual(self.dev("tag", "--no-fetch")[0], 0)
+            return dev.latest_section((self.repo / "CHANGELOG.md").read_text(encoding="utf-8"))[1]
+
+        self.feature("feat/a", "feat", "Add A.", 1)
+        release("0.1.0", 2)
+        self.feature("feat/b", "feat", "Add B.", 3)
+        section = release("1.0.0", 4)  # the whole 0.x series: initial import, A and B
+        self.assertRegex(section, r"\n\n_1 pull request · 1 commit · [^\n]+_\n\n"
+                                  r"_Since the start: 2 pull requests · 3 commits · [^\n]+_\n\n### ")
+
+        self.feature("feat/c", "feat", "Add C.", 5)
+        self.assertNotIn("Since", release("1.1.0", 6))  # not a major release
+        self.feature("feat/d", "feat", "Add D.", 7)
+        self.assertIn("\n_Since 1.0.0: 2 pull requests · 2 commits · ", release("2.0.0", 8))
+        self.feature("feat/e", "feat", "Add E.", 9)
+        self.assertNotIn("Since", release("3.0.0", 10))  # the series is the release itself
 
     def test_refuses_dirty_tree_and_wrong_branch(self):
         self.feature("feat/a", "feat", "Add A.", 1)

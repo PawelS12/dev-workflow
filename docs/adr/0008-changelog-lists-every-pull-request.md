@@ -38,3 +38,7 @@ Since [ADR 0005](0005-merge-commits.md) every Pull Request is exactly one merge 
 - Readers see what each version contains and how long it took; the PR and commit links lead to the details.
 - Changelogs are longer; `docs`, `ci` and `chore` entries are short PR titles unless a fragment describes them.
 - The changelog depends on merge commits with PR titles; a squash or rebase merge would make each commit an entry.
+
+## Addendum (2026-12-20): statistics of a major series
+
+A major release often adds little since the last minor one, so its statistics line alone hides how much work led to it. A major release `X.0.0` (from `1.0.0` on) therefore adds a second line, counted the same way, for the whole series since the previous major release (since the first commit for `1.0.0`): `_Since the start: 16 pull requests · 33 commits · 6 days (2026-12-15 → 2026-12-20)_`. The entries still list only the changes since the previous tag. The line is left out when the series is the release itself, e.g. `2.0.0` directly after `1.0.0`.

@@ -301,7 +301,6 @@ def release_changes(root: Path, since_tag: str | None, fragments: list[Fragment]
     by_path = {fragment.path.relative_to(root).as_posix(): fragment for fragment in fragments}
     used: set[str] = set()
     entries: list[Entry] = []
-    pull_requests = 0
 
     log = git(root, "log", "--first-parent", "--reverse", "--format=%H%x1f%P%x1f%B%x1e", revision)
     for record in filter(str.strip, log.split("\x1e")):
@@ -310,8 +309,6 @@ def release_changes(root: Path, since_tag: str | None, fragments: list[Fragment]
         subject = message.strip().splitlines()[0] if message.strip() else ""
         if RELEASE_SUBJECT_RE.match(subject):
             continue
-        if len(parents) > 1:
-            pull_requests += 1
         match = PR_REF_RE.search(subject)
         ref = f"#{match[1]}" if match else None
         matched = [path for path in added_fragment_paths(root, sha, parents) if path in by_path and path not in used]
@@ -325,27 +322,50 @@ def release_changes(root: Path, since_tag: str | None, fragments: list[Fragment]
     for path, fragment in by_path.items():  # fragments that no listed change added
         if path not in used:
             entries.append(Entry(fragment.type, fragment.text, fragment.breaking))
+    return entries, release_stats(root, since_tag)
 
+
+def release_stats(root: Path, since_tag: str | None) -> Stats:
+    """Pull Requests (merge commits on the main line), commits and their dates since a tag; releases left out."""
+    revision = f"{since_tag}..HEAD" if since_tag else "HEAD"
+    merges = git(root, "log", "--first-parent", "--merges", "--format=%s", revision).splitlines()
+    pull_requests = sum(1 for subject in merges if subject and not RELEASE_SUBJECT_RE.match(subject))
     dates = []
     for line in git(root, "log", "--no-merges", "--date=short", "--format=%ad%x1f%s", revision).splitlines():
         date, _, subject = line.partition("\x1f")
         if date and not RELEASE_SUBJECT_RE.match(subject):
             dates.append(date)
-    stats = Stats(pull_requests, len(dates), min(dates, default=None), max(dates, default=None))
-    return entries, stats
+    return Stats(pull_requests, len(dates), min(dates, default=None), max(dates, default=None))
+
+
+def major_series(root: Path, new: Version, previous_tag: str | None) -> tuple[str, str | None] | None:
+    """For a major release X.0.0 (X >= 1): a label and the start tag of the whole series it completes.
+
+    The series runs from the previous major release (from the first commit for 1.0.0). None when the
+    release is not major or the series is the release itself.
+    """
+    if new[0] < 1 or new[1:] != (0, 0):
+        return None
+    majors = [(version, name) for version, name in release_tags(root)
+              if version[0] >= 1 and version[1:] == (0, 0) and version < new]
+    start = max(majors)[1] if majors else None
+    if start == previous_tag:
+        return None
+    return (f"Since {start[1:]}" if start else "Since the start"), start
 
 
 def plural(count: int, noun: str) -> str:
     return f"{count} {noun}" + ("" if count == 1 else "s")
 
 
-def render_stats(stats: Stats) -> str:
+def render_stats(stats: Stats, label: str | None = None) -> str:
     parts = [plural(stats.pull_requests, "pull request"), plural(stats.commits, "commit")]
     if stats.first and stats.last:
         days = (dt.date.fromisoformat(stats.last) - dt.date.fromisoformat(stats.first)).days + 1
         span = stats.first if stats.first == stats.last else f"{stats.first} → {stats.last}"
         parts.append(f"{plural(days, 'day')} ({span})")
-    return "_" + " · ".join(parts) + "_"
+    prefix = f"{label}: " if label else ""
+    return "_" + prefix + " · ".join(parts) + "_"
 
 
 def github_url(remote_url: str) -> str | None:
@@ -359,8 +379,12 @@ def repository_url(root: Path, remote: str) -> str | None:
     return github_url(git(root, "remote", "get-url", remote, check=False))
 
 
-def render_section(version: str, date: str, entries: list[Entry], stats: Stats, base_url: str | None = None) -> str:
+def render_section(version: str, date: str, entries: list[Entry], stats: Stats, base_url: str | None = None,
+                   series: tuple[str, Stats] | None = None) -> str:
+    """A release section; a major release adds the statistics of its whole series below its own."""
     lines = [f"## [{version}] - {date}", "", render_stats(stats), ""]
+    if series:
+        lines += [render_stats(series[1], series[0]), ""]
     if not entries:
         lines += ["No changes recorded.", ""]
         return "\n".join(lines)
@@ -517,13 +541,18 @@ def repo_root(start: Path) -> Path:
     return Path(result.stdout.strip())
 
 
-def latest_tag(root: Path) -> tuple[str | None, Version]:
-    """The highest vX.Y.Z tag reachable from HEAD, and its version (0.0.0 if none)."""
-    tags = [
+def release_tags(root: Path) -> list[tuple[Version, str]]:
+    """The vX.Y.Z tags reachable from HEAD, with their versions."""
+    return [
         (parse_version(match[1]), name)
         for name in git(root, "tag", "--list", "v*", "--merged", "HEAD").split()
         if (match := TAG_RE.match(name))
     ]
+
+
+def latest_tag(root: Path) -> tuple[str | None, Version]:
+    """The highest vX.Y.Z tag reachable from HEAD, and its version (0.0.0 if none)."""
+    tags = release_tags(root)
     if not tags:
         return None, (0, 0, 0)
     version, name = max(tags)
@@ -1180,7 +1209,9 @@ def cmd_release(root: Path, args: argparse.Namespace) -> int:
     date = args.date or dt.date.today().isoformat()
     branch = f"chore/release-{tag}"
     entries, stats = release_changes(root, previous_tag, fragments)
-    section = render_section(version, date, entries, stats, repository_url(root, config.remote))
+    series = major_series(root, new, previous_tag)
+    series_stats = (series[0], release_stats(root, series[1])) if series else None
+    section = render_section(version, date, entries, stats, repository_url(root, config.remote), series_stats)
 
     print(f"Previous release: {previous_tag or 'none'}")
     print(f"Next release:     {tag} ({reason}, {plural(stats.pull_requests, 'pull request')}, "
