@@ -82,7 +82,7 @@ Projects pin the moving major tag (`v1`). After `dev.py tag` creates `vX.Y.Z` in
 
 ```bash
 git push origin vX.Y.Z
-git tag -f -a v1 -m "v1 -> vX.Y.Z" vX.Y.Z
+git tag -f -a v1 -m "v1 -> vX.Y.Z" "vX.Y.Z^{}"
 git push -f origin v1
 ```
 
