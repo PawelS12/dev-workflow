@@ -663,6 +663,11 @@ class GitRepoTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("git push -f origin v1", out)
 
+        # the printed command tags the release commit, not the v1.0.0 tag object
+        self.assertIn('git tag -f -a v1 -m "v1 -> v1.0.0" "v1.0.0^{}"', out)
+        self.git("tag", "-f", "-a", "v1", "-m", "v1 -> v1.0.0", "v1.0.0^{}")
+        self.assertIn(f"object {self.git('rev-parse', 'HEAD').strip()}\ntype commit\n", self.git("cat-file", "-p", "v1"))
+
 
 class InitTest(unittest.TestCase):
     """dev.py init and sync on a temporary project."""

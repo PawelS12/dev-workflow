@@ -1292,7 +1292,9 @@ def cmd_tag(root: Path, args: argparse.Namespace) -> int:
     print(f"  git push {config.remote} {tag}")
     if config.major_tag and parse_version(version)[0] >= 1:
         major = f"v{parse_version(version)[0]}"
-        print(f"  git tag -f -a {major} -m \"{major} -> {tag}\" {tag}")
+        # ^{} peels the release tag: the major tag points at the commit, not at another tag object;
+        # quoted because ^ and {} are special in cmd and PowerShell
+        print(f"  git tag -f -a {major} -m \"{major} -> {tag}\" \"{tag}^{{}}\"")
         print(f"  git push -f {config.remote} {major}")
     return 0
 
