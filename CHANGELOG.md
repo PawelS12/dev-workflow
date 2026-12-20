@@ -6,6 +6,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
+_3 pull requests · 8 commits · 1 day (2026-12-20)_
+
+### Features (feat)
+
+- `dev.py init [PRESET]` sets a project up in one step: `AGENTS.md`, `CLAUDE.md`, `.dev-workflow/` with the version files of the language, the GitHub workflow callers, a Pull Request template, `.changes/unreleased/` and the commit hook. The preset is given (`init cpp`), detected from the project files, or `generic` when nothing matches; `init --list` shows them. Existing files are never overwritten: `init` shows how they differ from the template, warns about a `master` branch or a version that `release` cannot read, and prints the baseline tag and the GitHub settings to apply. `dev.py sync` refreshes the shared rules in `.dev-workflow/workflow.md` after the dev-workflow clone is updated. ([#19](https://github.com/PawelS12/dev-workflow/pull/19), [13bc9e2](https://github.com/PawelS12/dev-workflow/commit/13bc9e2e2f0a4d3dde21512ae60c25bcf1aca632))
+- `dev.py github` applies the GitHub settings of the workflow through the GitHub CLI: merge commits only, titled after the Pull Request, deletion of merged branches and the ruleset `protect-main` (Pull Request required, no force push, no deletion), keeping rules the project already has. After CI has run on a Pull Request, `dev.py github --require-checks` makes its checks required. `dev.py init --github` applies the settings while setting a project up, and `--dry-run` shows the changes first. ([#20](https://github.com/PawelS12/dev-workflow/pull/20), [f094c55](https://github.com/PawelS12/dev-workflow/commit/f094c5564650e1f8001bc79788e7a8ad31fa382d))
+
+### Documentation (docs)
+
+- refresh the readme, ci docs and diagrams ([#18](https://github.com/PawelS12/dev-workflow/pull/18), [b2c305d](https://github.com/PawelS12/dev-workflow/commit/b2c305dcf866e34aea32ef672f9b16f6055350c7))
+
 ## [0.3.0] - 2026-12-20
 
 _6 pull requests · 10 commits · 5 days (2026-12-15 → 2026-12-19)_

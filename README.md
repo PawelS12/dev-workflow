@@ -1,7 +1,7 @@
 # dev-workflow
 
 [![CI](https://github.com/PawelS12/dev-workflow/actions/workflows/self-ci.yml/badge.svg?branch=main)](https://github.com/PawelS12/dev-workflow/actions/workflows/self-ci.yml)
-[![version](https://img.shields.io/badge/version-0.3.0-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.4.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/github/license/PawelS12/dev-workflow)](LICENSE)
 
 > **Status:** work in progress. All `dev.py` commands below work; the Claude Code plugin is planned, and the major tag `v1` comes with 1.0.0. See the [roadmap](docs/roadmap.md).
