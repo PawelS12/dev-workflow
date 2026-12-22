@@ -48,6 +48,7 @@ These steps change `main` or GitHub, so each one needs approval:
    - **`.gitignore`**: add the template lines that apply to the project; keep the project's own lines.
    - **Version files**: write the version as `X.Y.Z` where `.dev-workflow/config.toml` expects it.
    - **`generic` preset**: fill in the commands in `.github/workflows/ci.yml` and `AGENTS.md`, and the version files in `.dev-workflow/config.toml`.
+   - **Dependencies** (`cpp`): if the project needs libraries that the GitHub runners lack (e.g. Boost), install them with `setup-command` in `ci.yml`, and limit `os` to the systems where that works.
    - **`.clang-format`** (`cpp`): CI now checks formatting. Ask whether to format the sources in a separate commit (`chore: format the sources with clang-format`), to adjust the style, or to turn the check off (`clang-format: false` in `ci.yml`).
    - **`docs/architecture.md`**: propose a short Mermaid diagram of the components, based on the code.
 3. Build and test locally when possible, then run `python <dev.py> check`. Commit as `chore: adopt dev-workflow`; keep separate concerns (formatting, version fix) in their own commits.

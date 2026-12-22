@@ -15,5 +15,6 @@ jobs:
     uses: PawelS12/dev-workflow/.github/workflows/cmake-ci.yml@{{ref}}
     # with:
     #   os: '["ubuntu-latest", "windows-latest"]'
+    #   setup-command: sudo apt-get update && sudo apt-get install --yes libboost-dev
     #   cmake-args: -DBUILD_TESTING=ON
     #   clang-format: false

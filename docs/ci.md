@@ -103,9 +103,18 @@ A reusable workflow cannot see the ref it was called with, so `pr-lint.yml` chec
 | `os` | `["ubuntu-latest", "windows-latest"]` | JSON list of runners |
 | `submodules` | `recursive` | `false`, `true` or `recursive`, passed to `actions/checkout` |
 | `working-directory` | `.` | directory with the top-level `CMakeLists.txt` |
+| `setup-command` | | bash command run before configuring, e.g. to install dependencies; an empty one is skipped |
 | `build-type` | `Release` | `CMAKE_BUILD_TYPE` and the configuration of multi-config generators |
 | `cmake-args` | | extra arguments for `cmake -S . -B build` |
 | `clang-format` | `true` | check formatting of tracked C/C++ files when `.clang-format` exists |
+
+`setup-command` runs on every runner in `os`. A dependency that differs between systems can be installed per system with `$RUNNER_OS`:
+
+```yaml
+    with:
+      setup-command: |
+        if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install --yes libboost-dev; fi
+```
 
 ### `build-test.yml`
 

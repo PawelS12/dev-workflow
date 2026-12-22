@@ -43,6 +43,7 @@ jobs:
     with:
       working-directory: tests/fixtures/cmake-project
       submodules: "false"
+      setup-command: cmake --version
 
   build-test:
     uses: ./.github/workflows/build-test.yml
