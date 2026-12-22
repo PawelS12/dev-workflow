@@ -103,6 +103,7 @@ What changed and why, written for someone reading the changelog.
 - A release goes through a Pull Request like any other change ([ADR 0006](https://github.com/PawelS12/dev-workflow/blob/main/docs/adr/0006-release-through-pull-request.md)):
   1. `dev.py release` on an up-to-date `main` creates the branch `chore/release-vX.Y.Z` with the version files, the changelog section and the removed fragments; it is merged through a PR titled `chore(release): vX.Y.Z`,
   2. `dev.py tag` on `main` after the merge creates the annotated tag `vX.Y.Z`; pushing the tag lets CI build, test and publish the GitHub Release.
+- If the owner keeps a catalog of their repositories (such as a `project-catalog` repository), it is updated through its own Pull Request after a release and after a repository is created, renamed, or changes its description or visibility.
 
 ## Repository layout
 
@@ -131,5 +132,5 @@ Agents follow everything above, and additionally:
 6. **Every commit** on the branch is a clean, self-contained change in the commit format, because it lands on `main` as is. **PR title** follows the commit format too; the description says what changed, why, and how it was tested.
 7. **Record significant design decisions** as an ADR and keep `README.md` and `docs/` in sync with the code.
 8. **No secrets** in commits, files, logs or messages; mask values as `KEY=***`.
-9. After a coherent group of changes, **propose** a release version; do not create it unasked.
+9. After a coherent group of changes, **propose** a release version; do not create it unasked. After a release, a rename, or a change of the repository description or visibility, **propose** updating the owner's project catalog, if there is one.
 10. **Before preparing a release**, read the `dev.py release --dry-run` output. If a change that users notice is described only by a short PR title (for example it was merged as `ci` or `docs`), add a fragment for it through its own Pull Request first, then release.
