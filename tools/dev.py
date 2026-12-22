@@ -801,8 +801,9 @@ def write_text(path: Path, text: str) -> None:
 
 
 def describe(dev_root: Path = DEV_ROOT) -> str:
-    """Version of the dev-workflow clone, e.g. v0.3.0 or v0.3.0-4-g1a2b3c4."""
-    return git(dev_root, "describe", "--tags", "--match", "v[0-9]*", "--always", check=False).strip() or "unknown"
+    """Version of the dev-workflow clone, e.g. v0.3.0 or v0.3.0-4-g1a2b3c4; the major tag (v1) is not a version."""
+    return git(dev_root, "describe", "--tags", "--match", "v[0-9]*.[0-9]*.[0-9]*", "--always",
+               check=False).strip() or "unknown"
 
 
 def workflow_ref(dev_root: Path = DEV_ROOT) -> tuple[str, str | None]:
