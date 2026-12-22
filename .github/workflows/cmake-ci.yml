@@ -5,6 +5,8 @@
 #   jobs:
 #     ci:
 #       uses: PawelS12/dev-workflow/.github/workflows/cmake-ci.yml@v1
+#       with:
+#         setup-command: sudo apt-get update && sudo apt-get install --yes libboost-dev  # dependencies, if any
 name: cmake-ci
 
 on:
@@ -22,6 +24,10 @@ on:
         description: Directory with the top-level CMakeLists.txt.
         type: string
         default: .
+      setup-command:
+        description: Installs dependencies before configuring (bash, on every runner in os). Empty to skip.
+        type: string
+        default: ""
       build-type:
         description: CMAKE_BUILD_TYPE and the configuration for multi-config generators.
         type: string
@@ -56,6 +62,10 @@ jobs:
         with:
           submodules: ${{ inputs.submodules }}
           persist-credentials: false
+
+      - name: Set up
+        if: inputs.setup-command != ''
+        run: ${{ inputs.setup-command }}
 
       - name: Configure
         env:
