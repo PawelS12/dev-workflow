@@ -663,6 +663,13 @@ class GitRepoTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("git push -f origin v1", out)
 
+        # the version of a clone comes from the release tag, also when the major tag is newer
+        self.commit_all("docs: after the release")
+        self.git("tag", "v1")
+        self.assertRegex(dev.describe(self.repo), r"^v1\.0\.0-1-g[0-9a-f]+$")
+        self.git("tag", "-d", "v1")
+        self.git("reset", "--quiet", "--hard", "HEAD~1")
+
         # the printed command tags the release commit, not the v1.0.0 tag object
         self.assertIn('git tag -f -a v1 -m "v1 -> v1.0.0" "v1.0.0^{}"', out)
         self.git("tag", "-f", "-a", "v1", "-m", "v1 -> v1.0.0", "v1.0.0^{}")
