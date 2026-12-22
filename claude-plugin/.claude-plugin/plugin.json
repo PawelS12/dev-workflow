@@ -1,6 +1,6 @@
 {
   "name": "dev-workflow",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Skills that run dev-workflow step by step: release a project, adopt dev-workflow in a project.",
   "author": {
     "name": "PawelS12",

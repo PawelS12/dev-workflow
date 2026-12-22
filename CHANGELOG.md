@@ -6,6 +6,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
+_3 pull requests · 3 commits · 3 days (2026-12-20 → 2026-12-22)_
+
+### Features (feat)
+
+- The workflow asks to keep the owner's catalog of repositories current: it is updated through its own Pull Request after a release and after a repository is created, renamed, or changes its description or visibility, and agents propose it. The `/dev-workflow:release` skill does it step by step when `../project-catalog/tools/catalog.py` exists: a `docs/update-<project>-vX.Y.Z` branch, `catalog.py update` and a Pull Request, with the user's approval. ([#28](https://github.com/PawelS12/dev-workflow/pull/28), [97d3704](https://github.com/PawelS12/dev-workflow/commit/97d37048a2ac58cb2d5d8ca320ab53cb86e21b86))
+
+### Fixes (fix)
+
+- `dev.py tag` prints a command that points the major tag (`v1`) at the release commit (`"vX.Y.Z^{}"`); before, it pointed at the release tag object, which made a tag of a tag. ([#26](https://github.com/PawelS12/dev-workflow/pull/26), [6befa50](https://github.com/PawelS12/dev-workflow/commit/6befa50938ba7d4eab718c0b860f09c2060a0364))
+- `dev.py init` shows the version of the dev-workflow clone from its release tags (`v1.0.0-2-g6befa50`); before, the moving major tag made it `v1-2-g6befa50`. ([#29](https://github.com/PawelS12/dev-workflow/pull/29), [4214e55](https://github.com/PawelS12/dev-workflow/commit/4214e55dccfa7d3b59d67987002eea05f8f45e77))
+
 ## [1.0.0] - 2026-12-20
 
 _2 pull requests · 3 commits · 1 day (2026-12-20)_
