@@ -51,5 +51,5 @@ Run `python <dev.py> release --dry-run` (add `--version X.Y.Z` if given) and sho
 
 ## 5. Afterwards
 
-- If a `project-catalog` clone exists next to the project (`../project-catalog`) with an update script, offer to update the catalog with the new version through a Pull Request in that repository.
+- If a project catalog clone exists next to the project (`../project-catalog/tools/catalog.py`) and the released project is not the catalog itself, offer to update it. With the user's approval, in that clone: `git switch main`, `git pull --ff-only`, `git switch -c docs/update-<project>-vX.Y.Z`, `python tools/catalog.py update`; show `git diff --stat` and any warnings, commit `docs: update <project> to vX.Y.Z`, push and open the Pull Request. The user merges it.
 - Summarize: version, tag, Release URL, and what is left (for example a moved major tag).
