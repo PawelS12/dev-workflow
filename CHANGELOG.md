@@ -6,6 +6,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
+_1 pull request · 1 commit · 1 day (2026-12-22)_
+
+### Features (feat)
+
+- `cmake-ci.yml` has a `setup-command` input, like `build-test.yml`: a bash command run before CMake configures the project, e.g. to install libraries the project depends on (`sudo apt-get update && sudo apt-get install --yes libboost-dev`). Without it, a CMake project with dependencies missing on the GitHub runners could not use the shared workflow. ([#31](https://github.com/PawelS12/dev-workflow/pull/31), [88468f9](https://github.com/PawelS12/dev-workflow/commit/88468f92a026847aaaf77d96c8b6d84f6714045e))
+
 ## [1.1.0] - 2026-12-22
 
 _3 pull requests · 3 commits · 3 days (2026-12-20 → 2026-12-22)_
